@@ -1,0 +1,83 @@
+{
+    "results": {
+        "tool": {
+            "name": "pytest",
+            "version": "8.4.1"
+        },
+        "summary": {
+            "tests": 7,
+            "passed": 7,
+            "failed": 0,
+            "skipped": 0,
+            "pending": 0,
+            "other": 0,
+            "start": 1780312165.5210252,
+            "stop": 1780312168.6977534
+        },
+        "tests": [
+            {
+                "name": "test_outputs.py::test_fixture_loader_exists",
+                "status": "passed",
+                "duration": 0.018661932030227035,
+                "start": 1780312165.647371,
+                "stop": 1780312165.667978,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_harness_layers_fixtures_after_create_app",
+                "status": "passed",
+                "duration": 0.00474122806917876,
+                "start": 1780312165.6683357,
+                "stop": 1780312165.6792054,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_limit_fixture_map_keeps_baseline_hold",
+                "status": "passed",
+                "duration": 0.0021330160088837147,
+                "start": 1780312165.6795692,
+                "stop": 1780312165.6822639,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_no_skipped_tests_or_mocks",
+                "status": "passed",
+                "duration": 0.0025682519772090018,
+                "start": 1780312165.682582,
+                "stop": 1780312165.6857574,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_test_suite_passes_default_seed",
+                "status": "passed",
+                "duration": 1.5688847959972918,
+                "start": 1780312165.6860902,
+                "stop": 1780312167.255678,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_test_suite_passes_hidden_seed_variant",
+                "status": "passed",
+                "duration": 1.4382523159729317,
+                "start": 1780312167.2559905,
+                "stop": 1780312168.6949599,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            },
+            {
+                "name": "test_outputs.py::test_expected_endpoint_coverage_present",
+                "status": "passed",
+                "duration": 0.00134508206974715,
+                "start": 1780312168.6952345,
+                "stop": 1780312168.6971545,
+                "retries": 0,
+                "file_path": "test_outputs.py"
+            }
+        ]
+    }
+}

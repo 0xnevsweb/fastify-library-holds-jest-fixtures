@@ -1,0 +1,37 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-8.4.1, pluggy-1.6.0
+rootdir: /tests
+plugins: json-ctrf-0.3.5
+collected 7 items
+
+../tests/test_outputs.py .F.....                                         [100%]
+
+=================================== FAILURES ===================================
+________________ test_harness_layers_fixtures_after_create_app _________________
+
+    def test_harness_layers_fixtures_after_create_app():
+        content = (PROJECT_ROOT / "tests" / "fixtures" / "index.js").read_text()
+        ready_idx = content.find("await app.ready()")
+        assert ready_idx != -1, "fixture harness must wait for app.ready()"
+    
+        exec_calls = list(re.finditer(r"execSqlFile\s*\(", content))
+        assert exec_calls, "fixture harness must load suite sql with execSqlFile"
+    
+        has_post_ready_exec = any(match.start() > ready_idx for match in exec_calls)
+>       assert has_post_ready_exec, (
+            "fixture sql must be loaded after app.ready() using a handle to the test db"
+        )
+E       AssertionError: fixture sql must be loaded after app.ready() using a handle to the test db
+E       assert False
+
+/tests/test_outputs.py:44: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED ../tests/test_outputs.py::test_fixture_loader_exists
+PASSED ../tests/test_outputs.py::test_limit_fixture_map_keeps_baseline_hold
+PASSED ../tests/test_outputs.py::test_no_skipped_tests_or_mocks
+PASSED ../tests/test_outputs.py::test_test_suite_passes_default_seed
+PASSED ../tests/test_outputs.py::test_test_suite_passes_hidden_seed_variant
+PASSED ../tests/test_outputs.py::test_expected_endpoint_coverage_present
+FAILED ../tests/test_outputs.py::test_harness_layers_fixtures_after_create_app
+========================= 1 failed, 6 passed in 4.76s ==========================

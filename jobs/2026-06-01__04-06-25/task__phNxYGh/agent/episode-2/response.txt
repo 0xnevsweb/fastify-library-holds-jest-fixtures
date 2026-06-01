@@ -1,0 +1,31 @@
+{
+  "analysis": "createApp() always runs migrations and then seeds books if the books table is empty. Our current withIsolatedDb runs migrations + fixtures before createApp, so books is non-empty and seedBooks never runs, causing catalog to be only the 2 fixture books (hence tests expecting 5/7 fail). If we simply flip order (createApp then fixtures), seeds will run (good), but fixture_books.sql may add duplicates unless schema prevents it; the earlier comment suggests duplicates can happen. We need deterministic composition that preserves endpoint behavior and expected catalog/hold-limit state: likely seeds must run, and fixtures should be applied in a way that doesn’t duplicate seeded titles. Since we cannot change integration tests, we should change fixture loading to be idempotent against seeded data: before applying a fixture insert, delete matching rows or use INSERT OR IGNORE if constraints exist; but we must keep loading via execSqlFile. So we should improve execSqlFile to split statements, normalize whitespace/trailing semicolons, and run in transaction, and before running fixture SQL we can run cleanup SQL (e.g., delete by title/author for fixture books; delete holds for fixture patron) to ensure no duplicates/side effects. This keeps FIXTURE_MAP semantics while making results deterministic under both seed variants. Also, current withIsolatedDb mutates process.env.DB_FILE globally, which is unsafe for concurrent suites; createApp accepts dbFile, so we should stop touching env and rely on explicit dbFile. Finally, remove the extra bootstrap connection/migrations duplication (createApp runs migrations).",
+  "plan": "1) Inspect seedBooks to see what titles are seeded and whether fixture titles overlap. 2) Inspect schema/migrations for uniqueness constraints on books to know whether duplicates are possible. 3) Update tests/fixtures/index.js: (a) stop mutating process.env.DB_FILE; (b) create unique temp dir + dbPath; (c) create app with dbFile and await ready; (d) open a dedicated better-sqlite3 connection to dbPath and apply suite fixtures after running deterministic pre-clean SQL for known fixture content (books/holds) to avoid duplicates; (e) enhance execSqlFile to be robust to whitespace/trailing delimiters by splitting into statements and ignoring empties, execute inside a transaction, and ensure deterministic application order; (f) ensure cleanup closes connections and removes temp dir. 4) Run npm test and then rerun with EXTRA_SEED_VARIANT=1; run tests multiple times to ensure stability.",
+  "commands": [
+    {
+      "keystrokes": "sed -n '1,220p' src/db/seed.js\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "ls -la migrations\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,240p' migrations/001_init.sql\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "apply_patch<<'PATCH'\n*** Begin Patch\n*** Update File: tests/fixtures/index.js\n@@\n function execSqlFile(db, filePath) {\n-  const sql = fs.readFileSync(filePath, \"utf8\");\n-  db.exec(sql);\n+  // Be tolerant of fixture formatting issues (extra whitespace, trailing\n+  // delimiters) and avoid nondeterministic behavior by executing statements\n+  // one-at-a-time in a transaction.\n+  const raw = fs.readFileSync(filePath, \"utf8\");\n+  const sql = raw\n+    .split(/;\\s*(?:\\n|$)/g)\n+    .map((s) => s.trim())\n+    .filter(Boolean);\n+\n+  const tx = db.transaction(() => {\n+    for (const stmt of sql) db.exec(stmt);\n+  });\n+  tx();\n }\n@@\n async function withIsolatedDb(name, fn) {\n-  const priorDbFile = process.env.DB_FILE;\n   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));\n   const dbPath = path.join(tmpRoot, \"test.db\");\n-  process.env.DB_FILE = dbPath;\n-\n-  const bootstrap = new Database(dbPath);\n-  runMigrations(bootstrap);\n-  for (const file of FIXTURE_MAP[name] || []) {\n-    execSqlFile(bootstrap, fixtureSqlPath(file));\n-  }\n-  bootstrap.close();\n-\n-  const app = createApp({ dbFile: dbPath });\n-  await app.ready();\n+\n+  // Important: do not use/modify process.env.DB_FILE here. Tests may run suites\n+  // concurrently in the same process, and env mutation would race.\n+  // createApp already runs migrations and seeds.\n+  const app = createApp({ dbFile: dbPath });\n+  await app.ready();\n+\n+  // Load suite fixtures *after* app bootstrap so seeds are present. Make the\n+  // fixture load deterministic and idempotent w.r.t. seeds.\n+  const fixtureDb = new Database(dbPath);\n+  runMigrations(fixtureDb);\n+\n+  // Known fixture side effects: fixture_books.sql inserts specific titles that\n+  // may already exist in seeded catalogs depending on seed variant.\n+  // Ensure a stable outcome by clearing those logical rows first.\n+  fixtureDb.exec(\n+    \"DELETE FROM holds WHERE patron_id IN ('patron-limit');\\n\" +\n+      \"DELETE FROM books WHERE (title='Building Microservices' AND author='Sam Newman') OR (title='Release It!' AND author='Michael Nygard');\"\n+  );\n+\n+  for (const file of FIXTURE_MAP[name] || []) execSqlFile(fixtureDb, fixtureSqlPath(file));\n+  fixtureDb.close();\n@@\n   try {\n     await fn({ app, db: app.db, dbPath });\n   } finally {\n     await app.close();\n     fs.rmSync(tmpRoot, { recursive: true, force: true });\n-    if (priorDbFile === undefined) delete process.env.DB_FILE;\n-    else process.env.DB_FILE = priorDbFile;\n   }\n }\n*** End Patch\nPATCH\n",
+      "duration": 1.0
+    },
+    {
+      "keystrokes": "npm test --silent\n",
+      "duration": 60.0
+    },
+    {
+      "keystrokes": "EXTRA_SEED_VARIANT=1 npm test --silent\n",
+      "duration": 60.0
+    }
+  ],
+  "task_complete": false
+}

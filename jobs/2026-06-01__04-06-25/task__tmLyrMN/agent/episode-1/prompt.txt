@@ -1,0 +1,119 @@
+New Terminal Output:
+root@65c6d9ede027:/app# ls -la
+total 12
+drwxr-xr-x 1 root root 4096 May 30 03:28 .
+drwxr-xr-x 1 root root 4096 Jun  1 11:06 ..
+drwxr-xr-x 1 root root 4096 May 30 03:03 library-holds-api
+root@65c6d9ede027:/app# cd /app/library-holds-api
+root@65c6d9ede027:/app/library-holds-api# find tests -maxdepth 3 -type f -print
+tests/sql/fixture_books.sql
+tests/sql/fixture_holds.sql
+tests/integration/holds.limit.test.js
+tests/integration/holds.lifecycle.test.js
+tests/integration/books.search.test.js
+tests/fixtures/index.js
+tests/helpers/http.js
+tests/helpers/db.js
+root@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/index.js
+const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const Database = require("better-sqlite3");
+const { createApp } = require("../../src/app");
+const { runMigrations } = require("../../src/db/migrate");
+
+// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
+const FIXTURE_MAP = {
+  "books.search": ["fixture_books.sql"],
+  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+};
+
+function execSqlFile(db, filePath) {
+  const sql = fs.readFileSync(filePath, "utf8");
+  db.exec(sql);
+}
+
+function fixtureSqlPath(name) {
+  return path.join(__dirname, "..", "sql", name);
+}
+
+async function withIsolatedDb(name, fn) {
+  const priorDbFile = process.env.DB_FILE;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+  const dbPath = path.join(tmpRoot, "test.db");
+  process.env.DB_FILE = dbPath;
+
+  const bootstrap = new Database(dbPath);
+  runMigrations(bootstrap);
+  for (const file of FIXTURE_MAP[name] || []) {
+    execSqlFile(bootstrap, fixtureSqlPath(file));
+  }
+  bootstrap.close();
+
+  const app = createApp({ dbFile: dbPath });
+  await app.ready();
+
+  try {
+    await fn({ app, db: app.db, dbPath });
+  } finally {
+    await app.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    if (priorDbFile === undefined) delete process.env.DB_FILE;
+    else process.env.DB_FILE = priorDbFile;
+  }
+}
+
+module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@65c6d9ede027:/app/library-holds-api# sed -n '200,400p' tests/fixtures/index.js
+root@65c6d9ede027:/app/library-holds-api# grep -RIn "function withIsolatedDb\|withIsolatedDb" -n tests/fixtures
+tests/fixtures/index.js:24:async function withIsolatedDb(name, fn) {
+tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@65c6d9ede027:/app/library-holds-api# grep -RIn "FIXTURE_MAP" -n tests/fixtures
+tests/fixtures/index.js:9:const FIXTURE_MAP = {
+tests/fixtures/index.js:32:  for (const file of FIXTURE_MAP[name] || []) {
+tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@65c6d9ede027:/app/library-holds-api# grep -RIn "execSqlFile" -n .
+./tests/fixtures/index.js:15:function execSqlFile(db, filePath) {
+./tests/fixtures/index.js:33:    execSqlFile(bootstrap, fixtureSqlPath(file));
+./tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+sed -n '1,200p' tests/fixtures/execSqlFile.js 2>/dev/null || true
+sed -n '1,200p' tests/fixtures/sql.js 2>/dev/null || true
+ls -la tests/fixtures
+sed -n '1,120p' package.json
+npm test --silent
+root@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/execSqlFile.js 2>/dev/null || true
+root@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/sql.js 2>/dev/null || true
+root@65c6d9ede027:/app/library-holds-api# ls -la tests/fixtures
+total 12
+drwxr-xr-x 2 root root 4096 May 30 04:14 .
+drwxr-xr-x 6 root root 4096 May 30 03:03 ..
+-rw-r--r-- 1 root root 1586 May 30 04:14 index.js
+root@65c6d9ede027:/app/library-holds-api# sed -n '1,120p' package.json
+{
+  "name": "library-holds-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fastify library holds API with missing Jest fixture harness",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "jest",
+    "migrate": "node src/db/migrate.js",
+    "reset-db": "node scripts/reset-db.js"
+  },
+  "engines": {
+    "node": "22.11.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "9.6.0",
+    "fastify": "4.28.1"
+  },
+  "devDependencies": {
+    "jest": "29.7.0",
+    "supertest": "7.0.0"
+  }
+}
+root@65c6d9ede027:/app/library-holds-api# npm test --silent
+
+ RUNS  tests/integration/holds.limit.test.js
+

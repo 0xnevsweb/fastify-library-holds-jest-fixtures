@@ -1,0 +1,214 @@
+New Terminal Output:
+
+root@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/src/app.js
+const Fastify = require("fastify");
+const { createDb } = require("./db/connection");
+const { runMigrations } = require("./db/migrate");
+const { seedBooks } = require("./db/seed");
+const { createBookService } = require("./services/bookService");
+const { createHoldService } = require("./services/holdService");
+const { registerBookRoutes } = require("./routes/books");
+const { registerHoldRoutes } = require("./routes/holds");
+const { registerHealthRoute } = require("./routes/health");
+
+function createApp({ dbFile } = {}) {
+  const fastify = Fastify({ logger: false });
+  const db = createDb(dbFile);
+  runMigrations(db);
+  const count = db.prepare("SELECT COUNT(*) AS count FROM books").get().count;
+  if (count === 0) {
+    seedBooks(db);
+  }
+
+  fastify.decorate("db", db);
+  fastify.decorate("bookService", createBookService(db));
+  fastify.decorate("holdService", createHoldService(db));
+
+  fastify.register(registerHealthRoute);
+  fastify.register(registerBookRoutes);
+  fastify.register(registerHoldRoutes);
+
+  fastify.addHook("onClose", (instance, done) => {
+    instance.db.close();
+    done();
+  });
+
+  return fastify;
+}
+
+module.exports = { createApp };
+root@87a27cfe9ffe:/app# find library-holds-api/src -maxdepth 3 -type f -path '*db*' -print
+library-holds-api/src/db/seed.js
+library-holds-api/src/db/connection.js
+library-holds-api/src/db/migrate.js
+library-holds-api/src/db/queries/meta.js
+library-holds-api/src/db/queries/holds.js
+library-holds-api/src/db/queries/books.js
+root@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/src/db/index.js 2>/dev/null || true
+root@87a27cfe9ffe:/app# sed -n '1,260p' library-holds-api/src/db/migrate.js
+const fs = require("node:fs");
+const path = require("node:path");
+const { createDb } = require("./connection");
+
+function migrationSql() {
+  return fs.readFileSync(
+    path.join(__dirname, "..", "..", "migrations", "001_init.sql"),
+    "utf8",
+  );
+}
+
+function runMigrations(db) {
+  db.exec(migrationSql());
+}
+
+if (require.main === module) {
+  const db = createDb();
+  runMigrations(db);
+  db.close();
+}
+
+module.exports = { runMigrations, migrationSql };
+root@87a27cfe9ffe:/app# find library-holds-api/src/db -type f -maxdepth 2 -print
+find: warning: you have specified the global option -maxdepth after the argument -type, but global options are not positional, i.e., -maxdepth affects tests spe
+cified before it as well as those specified after it.  Please specify global options before other arguments.
+library-holds-api/src/db/seed.js
+library-holds-api/src/db/connection.js
+library-holds-api/src/db/migrate.js
+library-holds-api/src/db/queries/meta.js
+library-holds-api/src/db/queries/holds.js
+library-holds-api/src/db/queries/books.js
+root@87a27cfe9ffe:/app# for f in library-holds-api/src/db/*.js library-holds-api/src/db/*/*.js; do [ -f "$f" ] && echo "--- $f" && sed -n '1,220p' "$f"; done
+--- library-holds-api/src/db/connection.js
+const Database = require("better-sqlite3");
+const { dbFile } = require("../config");
+
+function createDb(file = dbFile) {
+  return new Database(file);
+}
+
+module.exports = { createDb };
+--- library-holds-api/src/db/migrate.js
+const fs = require("node:fs");
+const path = require("node:path");
+const { createDb } = require("./connection");
+
+function migrationSql() {
+  return fs.readFileSync(
+    path.join(__dirname, "..", "..", "migrations", "001_init.sql"),
+    "utf8",
+  );
+}
+
+function runMigrations(db) {
+  db.exec(migrationSql());
+}
+
+if (require.main === module) {
+  const db = createDb();
+  runMigrations(db);
+  db.close();
+}
+
+module.exports = { runMigrations, migrationSql };
+--- library-holds-api/src/db/seed.js
+const fs = require("node:fs");
+const path = require("node:path");
+
+function seedBooks(db) {
+  const defaultSql = fs.readFileSync(
+    path.join(__dirname, "..", "..", "seeds", "default_books.sql"),
+    "utf8",
+  );
+  db.exec(defaultSql);
+  if (process.env.EXTRA_SEED_VARIANT === "1") {
+    const variantSql = fs.readFileSync(
+      path.join(__dirname, "..", "..", "seeds", "variant_books.sql"),
+      "utf8",
+    );
+    db.exec(variantSql);
+  }
+}
+
+module.exports = { seedBooks };
+--- library-holds-api/src/db/queries/books.js
+function searchBooks(db, search) {
+  const q = `%${search.toLowerCase()}%`;
+  return db
+    .prepare(
+      `SELECT id, title, author
+       FROM books
+       WHERE lower(title) LIKE ? OR lower(author) LIKE ?
+       ORDER BY id ASC`,
+    )
+    .all(q, q);
+}
+
+module.exports = { searchBooks };
+--- library-holds-api/src/db/queries/holds.js
+function countActiveHoldsForPatron(db, patronId) {
+  return db
+    .prepare("SELECT COUNT(*) AS count FROM holds WHERE patron_id = ? AND status = 'active'")
+    .get(patronId).count;
+}
+
+function insertHold(db, bookId, patronId, createdAt) {
+  const result = db
+    .prepare(
+      "INSERT INTO holds (book_id, patron_id, status, created_at) VALUES (?, ?, 'active', ?)",
+    )
+    .run(bookId, patronId, createdAt);
+  return Number(result.lastInsertRowid);
+}
+
+function getHold(db, holdId) {
+  return db
+    .prepare("SELECT id, book_id AS bookId, patron_id AS patronId, status FROM holds WHERE id = ?")
+    .get(holdId);
+}
+
+function deleteHold(db, holdId) {
+  return db.prepare("DELETE FROM holds WHERE id = ?").run(holdId).changes;
+}
+
+function listHoldsByPatron(db, patronId) {
+  return db
+    .prepare(
+      `SELECT id, book_id AS bookId, patron_id AS patronId, status, created_at AS createdAt
+       FROM holds
+       WHERE patron_id = ?
+       ORDER BY id ASC`,
+    )
+    .all(patronId);
+}
+
+module.exports = {
+  countActiveHoldsForPatron,
+  insertHold,
+  getHold,
+  deleteHold,
+  listHoldsByPatron,
+};
+--- library-holds-api/src/db/queries/meta.js
+function bookExists(db, bookId) {
+  return !!db.prepare("SELECT id FROM books WHERE id = ?").get(bookId);
+}
+
+module.exports = { bookExists };
+root@87a27cfe9ffe:/app# find library-holds-api/seeds -type f -maxdepth 2 -print
+find: warning: you have specified the global option -maxdepth after the argument -type, but global options are not positional, i.e., -maxdepth affects tests spe
+cified before it as well as those specified after it.  Please specify global options before other arguments.
+library-holds-api/seeds/variant_books.sql
+library-holds-api/seeds/default_books.sql
+root@87a27cfe9ffe:/app# for f in library-holds-api/seeds/*.js; do echo "--- $f"; sed -n '1,260p' "$f"; done
+--- library-holds-api/seeds/*.js
+sed: can't read library-holds-api/seeds/*.js: No such file or directory
+root@87a27cfe9ffe:/app# grep -RIn "library\.db\|data/library\.db\|DB_FILE\|EXTRA_SEED_VARIANT\|seed" library-holds-api/src library-holds-api/seeds | head -n 80
+library-holds-api/src/app.js:4:const { seedBooks } = require("./db/seed");
+library-holds-api/src/app.js:17:    seedBooks(db);
+library-holds-api/src/config.js:3:const dbFile = process.env.DB_FILE || path.join(__dirname, "..", "data", "library.db");
+library-holds-api/src/db/seed.js:4:function seedBooks(db) {
+library-holds-api/src/db/seed.js:6:    path.join(__dirname, "..", "..", "seeds", "default_books.sql"),
+library-holds-api/src/db/seed.js:10:  if (process.env.EXTRA_SEED_VARIANT === "1") {
+library-holds-api/src/db/seed.js:12:      path.join(__dirname, "..", "..", "seeds", "variant_books.sql"),
+library-holds-api/src/db/seed.js:19:module.exports = { seedBooks };
+root@87a27cfe9ffe:/app#

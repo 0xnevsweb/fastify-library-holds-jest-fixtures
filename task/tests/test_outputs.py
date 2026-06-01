@@ -34,13 +34,15 @@ def test_fixture_loader_exists():
 
 def test_harness_layers_fixtures_after_create_app():
     content = (PROJECT_ROOT / "tests" / "fixtures" / "index.js").read_text()
-    assert "execSqlFile(bootstrap" not in content, (
-        "suite sql must not load on a bootstrap db before createApp seeds"
-    )
     ready_idx = content.find("await app.ready()")
-    exec_call_idx = content.find("execSqlFile(app.db", ready_idx)
-    assert ready_idx != -1 and exec_call_idx != -1, (
-        "execSqlFile must run against app.db after the app is ready"
+    assert ready_idx != -1, "fixture harness must wait for app.ready()"
+
+    exec_calls = list(re.finditer(r"execSqlFile\s*\(", content))
+    assert exec_calls, "fixture harness must load suite sql with execSqlFile"
+
+    has_post_ready_exec = any(match.start() > ready_idx for match in exec_calls)
+    assert has_post_ready_exec, (
+        "fixture sql must be loaded after app.ready() using a handle to the test db"
     )
 
 

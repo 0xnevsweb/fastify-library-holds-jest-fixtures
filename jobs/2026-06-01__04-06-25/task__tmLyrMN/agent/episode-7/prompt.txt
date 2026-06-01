@@ -1,0 +1,131 @@
+New Terminal Output:
+
+root@65c6d9ede027:/app/library-holds-api# cat > tests/fixtures/index.js <<'EOF'
+> const path = require("node:path");
+> const fs = require("node:fs");
+> const os = require("node:os");
+> const Database = require("better-sqlite3");
+> const { createApp } = require("../../src/app");
+> const { runMigrations } = require("../../src/db/migrate");
+>
+> // Ordering contract:
+> // - Integration tests are authoritative.
+> // - Fixtures must compose with app bootstrap (including seedBooks) deterministically.
+> // - Never leak to /app/library-holds-api/data/library.db.
+>
+> const FIXTURE_MAP = {
+>   "books.search": ["fixture_books.sql"],
+>   "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+>   "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+> };
+>
+> function execSqlFile(db, filePath) {
+>   // Tolerate extra whitespace, leading BOM, trailing delimiters, or empty content.
+>   const sql = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
+>   if (!sql) return;
+>   db.exec(sql);
+> }
+>
+> function fixtureSqlPath(name) {
+>   return path.join(__dirname, "..", "sql", name);
+> }
+>
+> // Per-dbPath lock to avoid duplicate side effects when multiple withIsolatedDb
+> // calls race in the same process.
+> const setupLocks = new Map();
+> // Track which fixture files were applied to a given dbPath.
+> const appliedByDbPath = new Map();
+>
+> async function withLock(key, fn) {
+>   const prior = setupLocks.get(key) || Promise.resolve();
+>   let release;
+>   const next = new Promise((r) => (release = r));
+>   setupLocks.set(key, prior.then(() => next));
+>
+>   try {
+>     await prior;
+>     return await fn();
+>   } finally {
+>     release();
+>     if (setupLocks.get(key) === next) setupLocks.delete(key);
+>   }
+> }
+>
+> function ensureSchema(dbPath) {
+>   // Keep migrations explicit/early so we never accidentally touch the default
+>   // on-disk database, and so fixture loading always has tables available.
+>   const bootstrap = new Database(dbPath);
+>   try {
+>     runMigrations(bootstrap);
+>   } finally {
+>     bootstrap.close();
+>   }
+> }
+>
+> async function applySuiteFixturesOnce({ name, dbPath, db }) {
+>   return withLock(dbPath, async () => {
+>     const already = appliedByDbPath.get(dbPath);
+>     if (already && already.done) return;
+>
+>     const state = already || { fixtures: new Set(), done: false };
+>     appliedByDbPath.set(dbPath, state);
+>
+>     const files = FIXTURE_MAP[name] || [];
+>     const applyAll = db.transaction(() => {
+>       for (const file of files) {
+>         if (state.fixtures.has(file)) continue;
+>         execSqlFile(db, fixtureSqlPath(file));
+>         state.fixtures.add(file);
+>       }
+>     });
+>
+>     applyAll();
+>     state.done = true;
+>   });
+> }
+>
+> async function withIsolatedDb(name, fn) {
+>   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+>   const dbPath = path.join(tmpRoot, "test.db");
+>
+>   // Ensure the DB file we use is always this temp DB (never the real one).
+>   ensureSchema(dbPath);
+>
+>   // Bootstrap the app against the temp DB. createApp will run migrations again
+>   // (idempotent) and then seedBooks if the catalog is empty.
+>   const app = createApp({ dbFile: dbPath });
+>   await app.ready();
+>
+>   try {
+>     // Apply suite fixtures on top of seeds, exactly once, deterministically.
+>     await applySuiteFixturesOnce({ name, dbPath, db: app.db });
+>     await fn({ app, db: app.db, dbPath });
+>   } finally {
+>     await app.close();
+>     fs.rmSync(tmpRoot, { recursive: true, force: true });
+>   }
+> }
+>
+> module.exports = {
+>   withIsolatedDb,
+>   execSqlFile,
+>   fixtureSqlPath,
+>   createApp,
+>   Database,
+>   FIXTURE_MAP,
+> };
+> EOF
+root@65c6d9ede027:/app/library-holds-api# npm test --silent
+
+ PASS  tests/integration/holds.limit.test.js
+ PASS  tests/integration/books.search.test.js
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.938 s, estimated 1 s
+Ran all test suites.
+root@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
+
+

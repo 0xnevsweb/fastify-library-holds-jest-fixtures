@@ -1,0 +1,4 @@
+The core task mechanics are good, 
+but the instruction currently says to “finish the three integration stubs,” even though those integration tests are already complete; clarify that the real issue is the fixture harness in /app/library-holds-api/tests/fixtures/index.js, which must layer suite SQL after createApp/await app.ready(). 
+Also either explicitly require execSqlFile(app.db, ...) in the instruction or relax the verifier so a semantically equivalent post ready fixture load using another valid handle to the same temp DB is accepted. 
+Right now the verifier enforces an undocumented exact string pattern, and agent runs show functionally correct solutions failing only on that structural detail. 

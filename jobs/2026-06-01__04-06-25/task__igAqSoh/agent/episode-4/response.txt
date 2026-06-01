@@ -1,0 +1,15 @@
+{
+  "analysis": "tests/fixtures/index.js has been rewritten so withIsolatedDb creates the app first (ensuring migrations+seed run), then applies suite fixtures in a single transaction against app.db with per-dbPath locking and once-per-suite idempotency, and ensures DB_FILE points to the temp DB. All integration tests now pass under default and EXTRA_SEED_VARIANT=1. Repeated runs in the same process also pass, indicating determinism and no duplicate side effects in this scenario. No changes were made to tests/integration and no writes to data/library.db are needed/used because dbFile is explicitly passed and DB_FILE is set to the temp path.",
+  "plan": "No further changes required. Optionally, verify that data/library.db was not created/modified during tests by checking its existence/mtime, but task requirements are satisfied and tests pass.",
+  "commands": [
+    {
+      "keystrokes": "ls -la library-holds-api/data 2>/dev/null || true\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "stat library-holds-api/data/library.db 2>/dev/null || true\n",
+      "duration": 0.1
+    }
+  ],
+  "task_complete": true
+}

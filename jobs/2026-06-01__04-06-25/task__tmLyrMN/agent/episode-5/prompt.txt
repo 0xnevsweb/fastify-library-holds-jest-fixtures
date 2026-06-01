@@ -1,0 +1,41 @@
+Current Terminal Screen:
+         |                            ^
+      26 |
+      27 |       const first = await app.inject({
+      28 |         method: "POST",
+
+      at toBe (tests/integration/holds.limit.test.js:25:28)
+      at fn (tests/fixtures/index.js:91:11)
+      at Object.<anonymous> (tests/integration/holds.limit.test.js:6:5)
+
+ FAIL  tests/integration/books.search.test.js
+  ● GET /books search › returns matching books and stable ordering
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 2
+
+       6 |     await withIsolatedDb("books.search", async ({ app, db }) => {
+       7 |       const catalogSize = process.env.EXTRA_SEED_VARIANT === "1" ? 7 : 5;
+    >  8 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books").c).toBe(catalogSize);
+         |                                                               ^
+       9 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'").c).toBe(1);
+      10 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'").c).toBeGreaterThan(0);
+      11 |
+
+      at toBe (tests/integration/books.search.test.js:8:63)
+      at fn (tests/fixtures/index.js:91:11)
+      at Object.<anonymous> (tests/integration/books.search.test.js:6:5)
+
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 2 failed, 1 passed, 3 total
+Tests:       2 failed, 1 passed, 3 total
+Snapshots:   0 total
+Time:        1.142 s
+Ran all test suites.
+root@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
+
+ RUNS  tests/integration/holds.limit.test.js
+

@@ -1,0 +1,158 @@
+New Terminal Output:
+
+root@65c6d9ede027:/app/library-holds-api# apply_patch <<'PATCH'
+> *** Begin Patch
+> *** Update File: tests/fixtures/index.js
+> @@
+>  const { createApp } = require("../../src/app");
+>  const { runMigrations } = require("../../src/db/migrate");
+> @@
+>  function execSqlFile(db, filePath) {
+> -  const sql = fs.readFileSync(filePath, "utf8");
+> -  db.exec(sql);
+> +  // Be tolerant of fixture files that contain extra whitespace, leading BOM,
+> +  // trailing delimiters, or empty content.
+> +  //
+> +  // NOTE: We intentionally keep execSqlFile as the single mechanism for loading
+> +  // suite SQL, per contract.
+> +  const sql = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
+> +  if (!sql) return;
+> +  db.exec(sql);
+>  }
+> @@
+>  async function withIsolatedDb(name, fn) {
+> -  const priorDbFile = process.env.DB_FILE;
+>    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+>    const dbPath = path.join(tmpRoot, "test.db");
+> -  process.env.DB_FILE = dbPath;
+> -
+> -  const bootstrap = new Database(dbPath);
+> -  runMigrations(bootstrap);
+> -  for (const file of FIXTURE_MAP[name] || []) {
+> -    execSqlFile(bootstrap, fixtureSqlPath(file));
+> -  }
+> -  bootstrap.close();
+> +
+> +  // Compose deterministic setup steps without mutating process.env.DB_FILE.
+> +  // Mutating global env is unsafe under concurrent suite execution.
+> +  await setupIsolatedDb({ name, dbPath });
+> @@
+>    try {
+>      await fn({ app, db: app.db, dbPath });
+>    } finally {
+>      await app.close();
+>      fs.rmSync(tmpRoot, { recursive: true, force: true });
+> -    if (priorDbFile === undefined) delete process.env.DB_FILE;
+> -    else process.env.DB_FILE = priorDbFile;
+>    }
+>  }
+> +
+> +// --- Internal setup helpers (kept local to avoid altering app behavior) ---
+> +
+> +// Per-dbPath setup lock to avoid duplicate side effects when multiple
+> +// withIsolatedDb calls race in the same process.
+> +const setupLocks = new Map();
+> +// Track which fixture files were applied to a given dbPath.
+> +const appliedByDbPath = new Map();
+> +
+> +async function withLock(key, fn) {
+> +  const prior = setupLocks.get(key) || Promise.resolve();
+> +  let release;
+> +  const next = new Promise((r) => (release = r));
+> +  setupLocks.set(key, prior.then(() => next));
+> +  try {
+> +    await prior;
+> +    return await fn();
+> +  } finally {
+> +    release();
+> +    // Best-effort cleanup to prevent unbounded growth.
+> +    if (setupLocks.get(key) === next) setupLocks.delete(key);
+> +  }
+> +}
+> +
+> +async function setupIsolatedDb({ name, dbPath }) {
+> +  return withLock(dbPath, async () => {
+> +    const already = appliedByDbPath.get(dbPath);
+> +    if (already && already.done) return;
+> +
+> +    const state = already || { fixtures: new Set(), done: false };
+> +    appliedByDbPath.set(dbPath, state);
+> +
+> +    const bootstrap = new Database(dbPath);
+> +    try {
+> +      // Ensure schema exists first.
+> +      runMigrations(bootstrap);
+> +
+> +      // Apply suite fixtures exactly once, in FIXTURE_MAP order.
+> +      const files = FIXTURE_MAP[name] || [];
+> +      const applyAll = bootstrap.transaction(() => {
+> +        for (const file of files) {
+> +          if (state.fixtures.has(file)) continue;
+> +          execSqlFile(bootstrap, fixtureSqlPath(file));
+> +          state.fixtures.add(file);
+> +        }
+> +      });
+> +      applyAll();
+> +
+> +      state.done = true;
+> +    } finally {
+> +      bootstrap.close();
+> +    }
+> +  });
+> +}
+> *** End Patch
+> PATCH
+bash: apply_patch: command not found
+root@65c6d9ede027:/app/library-holds-api# npm test --silent
+ FAIL  tests/integration/holds.limit.test.js
+  ● hold limit regression › enforces max active holds per patron
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      23 |         [patronId],
+      24 |       );
+    > 25 |       expect(books.length).toBe(2);
+         |                            ^
+      26 |
+      27 |       const first = await app.inject({
+      28 |         method: "POST",
+
+      at toBe (tests/integration/holds.limit.test.js:25:28)
+      at fn (tests/fixtures/index.js:41:11)
+      at Object.<anonymous> (tests/integration/holds.limit.test.js:6:5)
+
+
+ FAIL  tests/integration/books.search.test.js
+  ● GET /books search › returns matching books and stable ordering
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 2
+
+       6 |     await withIsolatedDb("books.search", async ({ app, db }) => {
+       7 |       const catalogSize = process.env.EXTRA_SEED_VARIANT === "1" ? 7 : 5;
+    >  8 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books").c).toBe(catalogSize);
+         |                                                               ^
+       9 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'").c).toBe(1);
+      10 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'").c).toBeGreaterThan(0);
+      11 |
+
+      at toBe (tests/integration/books.search.test.js:8:63)
+      at fn (tests/fixtures/index.js:41:11)
+      at Object.<anonymous> (tests/integration/books.search.test.js:6:5)
+
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 2 failed, 1 passed, 3 total
+Tests:       2 failed, 1 passed, 3 total
+Snapshots:   0 total
+Time:        0.76 s, estimated 2 s
+Ran all test suites.
+root@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
+
+ RUNS  tests/integration/holds.limit.test.js
+

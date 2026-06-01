@@ -1,0 +1,6 @@
+{
+  "analysis": "All authoritative integration tests now pass under both default seeds and EXTRA_SEED_VARIANT=1. The fixture harness no longer mutates global DB_FILE, ensuring no leakage to data/library.db and safer concurrent execution. Fixtures are applied deterministically on top of app bootstrap/seeds, in FIXTURE_MAP order, within a transaction, and execSqlFile tolerates benign whitespace/BOM/empty content. Per-dbPath locking and applied-fixture tracking prevent duplicate side effects in repeated runs within the same process.",
+  "plan": "No further changes needed; tests confirm correctness under both seed variants.",
+  "commands": [],
+  "task_complete": true
+}

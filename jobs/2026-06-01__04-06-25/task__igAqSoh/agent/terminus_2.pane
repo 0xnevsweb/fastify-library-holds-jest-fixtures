@@ -1,0 +1,1072 @@
+[?2004hroot@87a27cfe9ffe:/app# asciinema rec --stdin /logs/agent/recording.cast
+[?2004l[0;32masciinema: recording asciicast to /logs/agent/recording.cast[0m
+[0;32masciinema: press <ctrl-d> or type "exit" when you're done[0m
+[?2004hroot@87a27cfe9ffe:/app# clear
+[?2004l[H[J[3J[?2004hroot@87a27cfe9ffe:/app# ls -la
+[?2004ltotal 12
+drwxr-xr-x 1 root root 4096 May 30 03:28 .
+drwxr-xr-x 1 root root 4096 Jun  1 11:06 ..
+drwxr-xr-x 1 root root 4096 May 30 03:03 library-holds-api
+[?2004hroot@87a27cfe9ffe:/app# ls -la library-holds-api
+[?2004ltotal 232
+drwxr-xr-x   1 root root   4096 May 30 03:03 .
+drwxr-xr-x   1 root root   4096 May 30 03:28 ..
+-rw-r--r--   1 root root     24 May 30 03:07 .gitignore
+-rw-r--r--   1 root root    122 May 30 03:07 jest.config.js
+drwxr-xr-x   2 root root   4096 May 30 03:03 migrations
+drwxr-xr-x 310 root root  12288 May 30 03:31 node_modules
+-rw-r--r--   1 root root 183867 May 30 03:31 package-lock.json
+-rw-r--r--   1 root root    511 May 30 03:07 package.json
+drwxr-xr-x   2 root root   4096 May 30 03:03 scripts
+drwxr-xr-x   2 root root   4096 May 30 03:03 seeds
+drwxr-xr-x   6 root root   4096 May 30 03:03 src
+drwxr-xr-x   6 root root   4096 May 30 03:03 tests
+[?2004hroot@87a27cfe9ffe:/app# find library-holds-api/tests -maxdepth 3 -type f -print
+[?2004llibrary-holds-api/tests/sql/fixture_books.sql
+library-holds-api/tests/sql/fixture_holds.sql
+library-holds-api/tests/integration/holds.limit.test.js
+library-holds-api/tests/integration/holds.lifecycle.test.js
+library-holds-api/tests/integration/books.search.test.js
+library-holds-api/tests/fixtures/index.js
+library-holds-api/tests/helpers/http.js
+library-holds-api/tests/helpers/db.js
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/tests/fixtures/index.js
+[?2004lconst path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const Database = require("better-sqlite3");
+const { createApp } = require("../../src/app");
+const { runMigrations } = require("../../src/db/migrate");
+
+// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
+const FIXTURE_MAP = {
+  "books.search": ["fixture_books.sql"],
+  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+};
+
+function execSqlFile(db, filePath) {
+  const sql = fs.readFileSync(filePath, "utf8");
+  db.exec(sql);
+}
+
+function fixtureSqlPath(name) {
+  return path.join(__dirname, "..", "sql", name);
+}
+
+async function withIsolatedDb(name, fn) {
+  const priorDbFile = process.env.DB_FILE;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+  const dbPath = path.join(tmpRoot, "test.db");
+  process.env.DB_FILE = dbPath;
+
+  const bootstrap = new Database(dbPath);
+  runMigrations(bootstrap);
+  for (const file of FIXTURE_MAP[name] || []) {
+    execSqlFile(bootstrap, fixtureSqlPath(file));
+  }
+  bootstrap.close();
+
+  const app = createApp({ dbFile: dbPath });
+  await app.ready();
+
+  try {
+    await fn({ app, db: app.db, dbPath });
+  } finally {
+    await app.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    if (priorDbFile === undefined) delete process.env.DB_FILE;
+    else process.env.DB_FILE = priorDbFile;
+  }
+}
+
+module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+[?2004hroot@87a27cfe9ffe:/app# grep -RIn "withIsolatedDb" -n library-holds-api | head
+[?2004lgrep -RIn "function execSqlFile\|execSqlFile" library-holds-api/tests library-holds-api/src | head -n 50
+npm -C library-holds-api test
+library-holds-api/tests/integration/holds.limit.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/holds.limit.test.js:6:    await withIsolatedDb("holds.limit", async ({ app, db }) => {
+library-holds-api/tests/integration/holds.lifecycle.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/holds.lifecycle.test.js:6:    await withIsolatedDb("holds.lifecycle", async ({ app, db }) => {
+library-holds-api/tests/integration/books.search.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/books.search.test.js:6:    await withIsolatedDb("books.search", async ({ app, db }) => {
+library-holds-api/tests/fixtures/index.js:24:async function withIsolatedDb(name, fn) {
+library-holds-api/tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+[?2004hroot@87a27cfe9ffe:/app# grep -RIn "function execSqlFile\|execSqlFile" library-holds-api/tests library-holds-api/src | head -n 50
+[?2004llibrary-holds-api/tests/fixtures/index.js:15:function execSqlFile(db, filePath) {
+library-holds-api/tests/fixtures/index.js:33:    execSqlFile(bootstrap, fixtureSqlPath(file));
+library-holds-api/tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+[?2004hroot@87a27cfe9ffe:/app# npm -C library-holds-api test
+[?2004l
+> library-holds-api@1.0.0 test
+> jest
+
+[1G[0K[1m[2mDetermining test suites to run...[22m[22m[999D[K
+[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+[2m[22m
+[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
+[2m     [90m 24 |[39m       )[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
+[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
+[2m     [90m 26 |[39m[22m
+[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
+[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m5[39m
+    Received: [31m2[39m
+[2m[22m
+[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
+[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
+[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
+[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
+[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
+[2m     [90m 11 |[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[999D[K
+[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        1.571 s
+[2mRan all test suites[22m[2m.[22m
+[1G[0K⠙[1G[0K[?2004hroot@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/src/app.js
+[?2004lconst Fastify = require("fastify");
+const { createDb } = require("./db/connection");
+const { runMigrations } = require("./db/migrate");
+const { seedBooks } = require("./db/seed");
+const { createBookService } = require("./services/bookService");
+const { createHoldService } = require("./services/holdService");
+const { registerBookRoutes } = require("./routes/books");
+const { registerHoldRoutes } = require("./routes/holds");
+const { registerHealthRoute } = require("./routes/health");
+
+function createApp({ dbFile } = {}) {
+  const fastify = Fastify({ logger: false });
+  const db = createDb(dbFile);
+  runMigrations(db);
+  const count = db.prepare("SELECT COUNT(*) AS count FROM books").get().count;
+  if (count === 0) {
+    seedBooks(db);
+  }
+
+  fastify.decorate("db", db);
+  fastify.decorate("bookService", createBookService(db));
+  fastify.decorate("holdService", createHoldService(db));
+
+  fastify.register(registerHealthRoute);
+  fastify.register(registerBookRoutes);
+  fastify.register(registerHoldRoutes);
+
+  fastify.addHook("onClose", (instance, done) => {
+    instance.db.close();
+    done();
+  });
+
+  return fastify;
+}
+
+module.exports = { createApp };
+[?2004hroot@87a27cfe9ffe:/app# find library-holds-api/src -maxdepth 3 -type f -path '*db*' -print
+[?2004llibrary-holds-api/src/db/seed.js
+library-holds-api/src/db/connection.js
+library-holds-api/src/db/migrate.js
+library-holds-api/src/db/queries/meta.js
+library-holds-api/src/db/queries/holds.js
+library-holds-api/src/db/queries/books.js
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/src/db/index.js 2>/dev/null || true
+[?2004l[?2004hroot@87a27cfe9ffe:/app# sed -n '1,260p' library-holds-api/src/db/migrate.js
+[?2004lconst fs = require("node:fs");
+const path = require("node:path");
+const { createDb } = require("./connection");
+
+function migrationSql() {
+  return fs.readFileSync(
+    path.join(__dirname, "..", "..", "migrations", "001_init.sql"),
+    "utf8",
+  );
+}
+
+function runMigrations(db) {
+  db.exec(migrationSql());
+}
+
+if (require.main === module) {
+  const db = createDb();
+  runMigrations(db);
+  db.close();
+}
+
+module.exports = { runMigrations, migrationSql };
+[?2004hroot@87a27cfe9ffe:/app# find library-holds-api/src/db -type f -maxdepth 2 -print
+[?2004lfind: warning: you have specified the global option -maxdepth after the argument -type, but global options are not positional, i.e., -maxdepth affects tests specified before it as well as those specified after it.  Please specify global options before other arguments.
+library-holds-api/src/db/seed.js
+library-holds-api/src/db/connection.js
+library-holds-api/src/db/migrate.js
+library-holds-api/src/db/queries/meta.js
+library-holds-api/src/db/queries/holds.js
+library-holds-api/src/db/queries/books.js
+[?2004hroot@87a27cfe9ffe:/app# for f in library-holds-api/src/db/*.js library-holds-api/src/db/*/*.js; do [ -f "$f" ] && echo "--- $f" && sed -n '1,220p' "$f"; done
+[?2004l--- library-holds-api/src/db/connection.js
+const Database = require("better-sqlite3");
+const { dbFile } = require("../config");
+
+function createDb(file = dbFile) {
+  return new Database(file);
+}
+
+module.exports = { createDb };
+--- library-holds-api/src/db/migrate.js
+const fs = require("node:fs");
+const path = require("node:path");
+const { createDb } = require("./connection");
+
+function migrationSql() {
+  return fs.readFileSync(
+    path.join(__dirname, "..", "..", "migrations", "001_init.sql"),
+    "utf8",
+  );
+}
+
+function runMigrations(db) {
+  db.exec(migrationSql());
+}
+
+if (require.main === module) {
+  const db = createDb();
+  runMigrations(db);
+  db.close();
+}
+
+module.exports = { runMigrations, migrationSql };
+--- library-holds-api/src/db/seed.js
+const fs = require("node:fs");
+const path = require("node:path");
+
+function seedBooks(db) {
+  const defaultSql = fs.readFileSync(
+    path.join(__dirname, "..", "..", "seeds", "default_books.sql"),
+    "utf8",
+  );
+  db.exec(defaultSql);
+  if (process.env.EXTRA_SEED_VARIANT === "1") {
+    const variantSql = fs.readFileSync(
+      path.join(__dirname, "..", "..", "seeds", "variant_books.sql"),
+      "utf8",
+    );
+    db.exec(variantSql);
+  }
+}
+
+module.exports = { seedBooks };
+--- library-holds-api/src/db/queries/books.js
+function searchBooks(db, search) {
+  const q = `%${search.toLowerCase()}%`;
+  return db
+    .prepare(
+      `SELECT id, title, author
+       FROM books
+       WHERE lower(title) LIKE ? OR lower(author) LIKE ?
+       ORDER BY id ASC`,
+    )
+    .all(q, q);
+}
+
+module.exports = { searchBooks };
+--- library-holds-api/src/db/queries/holds.js
+function countActiveHoldsForPatron(db, patronId) {
+  return db
+    .prepare("SELECT COUNT(*) AS count FROM holds WHERE patron_id = ? AND status = 'active'")
+    .get(patronId).count;
+}
+
+function insertHold(db, bookId, patronId, createdAt) {
+  const result = db
+    .prepare(
+      "INSERT INTO holds (book_id, patron_id, status, created_at) VALUES (?, ?, 'active', ?)",
+    )
+    .run(bookId, patronId, createdAt);
+  return Number(result.lastInsertRowid);
+}
+
+function getHold(db, holdId) {
+  return db
+    .prepare("SELECT id, book_id AS bookId, patron_id AS patronId, status FROM holds WHERE id = ?")
+    .get(holdId);
+}
+
+function deleteHold(db, holdId) {
+  return db.prepare("DELETE FROM holds WHERE id = ?").run(holdId).changes;
+}
+
+function listHoldsByPatron(db, patronId) {
+  return db
+    .prepare(
+      `SELECT id, book_id AS bookId, patron_id AS patronId, status, created_at AS createdAt
+       FROM holds
+       WHERE patron_id = ?
+       ORDER BY id ASC`,
+    )
+    .all(patronId);
+}
+
+module.exports = {
+  countActiveHoldsForPatron,
+  insertHold,
+  getHold,
+  deleteHold,
+  listHoldsByPatron,
+};
+--- library-holds-api/src/db/queries/meta.js
+function bookExists(db, bookId) {
+  return !!db.prepare("SELECT id FROM books WHERE id = ?").get(bookId);
+}
+
+module.exports = { bookExists };
+[?2004hroot@87a27cfe9ffe:/app# find library-holds-api/seeds -type f -maxdepth 2 -print
+[?2004lfind: warning: you have specified the global option -maxdepth after the argument -type, but global options are not positional, i.e., -maxdepth affects tests specified before it as well as those specified after it.  Please specify global options before other arguments.
+library-holds-api/seeds/variant_books.sql
+library-holds-api/seeds/default_books.sql
+[?2004hroot@87a27cfe9ffe:/app# for f in library-holds-api/seeds/*.js; do echo "--- $f"; sed -n '1,260p' "$f"; done
+[?2004l--- library-holds-api/seeds/*.js
+sed: can't read library-holds-api/seeds/*.js: No such file or directory
+[?2004hroot@87a27cfe9ffe:/app# grep -RIn "library\.db\|data/library\.db\|DB_FILE\|EXTRA_SEED_VARIANT\|seed" library-holds-api/src library-holds-api/seeds | head -n 80
+[?2004llibrary-holds-api/src/app.js:4:const { seedBooks } = require("./db/seed");
+library-holds-api/src/app.js:17:    seedBooks(db);
+library-holds-api/src/config.js:3:const dbFile = process.env.DB_FILE || path.join(__dirname, "..", "data", "library.db");
+library-holds-api/src/db/seed.js:4:function seedBooks(db) {
+library-holds-api/src/db/seed.js:6:    path.join(__dirname, "..", "..", "seeds", "default_books.sql"),
+library-holds-api/src/db/seed.js:10:  if (process.env.EXTRA_SEED_VARIANT === "1") {
+library-holds-api/src/db/seed.js:12:      path.join(__dirname, "..", "..", "seeds", "variant_books.sql"),
+library-holds-api/src/db/seed.js:19:module.exports = { seedBooks };
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/tests/sql/fixture_books.sql
+[?2004lINSERT INTO books (title, author) VALUES
+('Building Microservices', 'Sam Newman'),
+('Release It!', 'Michael Nygard');
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,240p' library-holds-api/tests/sql/fixture_holds.sql
+[?2004lINSERT INTO holds (book_id, patron_id, status, created_at)
+SELECT b.id, 'patron-limit', 'active', '2026-01-01T00:00:00.000Z'
+FROM books b
+WHERE b.title = 'Building Microservices' AND b.author = 'Sam Newman';
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,220p' library-holds-api/tests/integration/books.search.test.js
+[?2004lconst { withIsolatedDb } = require("../fixtures");
+const { oneRow } = require("../helpers/db");
+
+describe("GET /books search", () => {
+  test("returns matching books and stable ordering", async () => {
+    await withIsolatedDb("books.search", async ({ app, db }) => {
+      const catalogSize = process.env.EXTRA_SEED_VARIANT === "1" ? 7 : 5;
+      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books").c).toBe(catalogSize);
+      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'").c).toBe(1);
+      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'").c).toBeGreaterThan(0);
+
+      const response = await app.inject({ method: "GET", url: "/books?search=fowler" });
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.payload);
+      expect(Array.isArray(body.items)).toBe(true);
+      expect(body.items.length).toBeGreaterThan(0);
+
+      const ids = body.items.map((row) => row.id);
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+
+      const fixtureHit = await app.inject({ method: "GET", url: "/books?search=microservices" });
+      const fixtureBody = JSON.parse(fixtureHit.payload);
+      expect(fixtureBody.items.length).toBe(1);
+      expect(fixtureBody.items[0].title).toBe("Building Microservices");
+    });
+  });
+});
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,260p' library-holds-api/tests/integration/holds.limit.test.js
+[?2004lconst { withIsolatedDb } = require("../fixtures");
+const { allRows, oneRow } = require("../helpers/db");
+
+describe("hold limit regression", () => {
+  test("enforces max active holds per patron", async () => {
+    await withIsolatedDb("holds.limit", async ({ app, db }) => {
+      const patronId = "patron-limit";
+      expect(
+        oneRow(
+          db,
+          "SELECT COUNT(*) AS c FROM holds WHERE patron_id = ? AND status = 'active'",
+          [patronId],
+        ).c,
+      ).toBe(1);
+
+      const books = allRows(
+        db,
+        `SELECT id FROM books
+         WHERE id NOT IN (
+           SELECT book_id FROM holds WHERE patron_id = ? AND status = 'active'
+         )
+         ORDER BY id ASC LIMIT 2`,
+        [patronId],
+      );
+      expect(books.length).toBe(2);
+
+      const first = await app.inject({
+        method: "POST",
+        url: "/holds",
+        payload: { bookId: books[0].id, patronId },
+      });
+      const second = await app.inject({
+        method: "POST",
+        url: "/holds",
+        payload: { bookId: books[1].id, patronId },
+      });
+
+      expect(first.statusCode).toBe(201);
+      expect(second.statusCode).toBe(409);
+      expect(JSON.parse(second.payload).error).toBe("hold_limit_exceeded");
+
+      expect(
+        oneRow(
+          db,
+          "SELECT COUNT(*) AS c FROM holds WHERE patron_id = ? AND status = 'active'",
+          [patronId],
+        ).c,
+      ).toBe(2);
+    });
+  });
+});
+[?2004hroot@87a27cfe9ffe:/app# sed -n '1,260p' library-holds-api/tests/integration/holds.lifecycle.test.js
+[?2004lconst { withIsolatedDb } = require("../fixtures");
+const { oneRow } = require("../helpers/db");
+
+describe("POST /holds and DELETE /holds/:id lifecycle", () => {
+  test("places and cancels a hold with DB side effects", async () => {
+    await withIsolatedDb("holds.lifecycle", async ({ app, db }) => {
+      const book = oneRow(
+        db,
+        "SELECT id FROM books WHERE title != 'Building Microservices' ORDER BY id ASC LIMIT 1",
+      );
+      expect(book).toBeTruthy();
+
+      const create = await app.inject({
+        method: "POST",
+        url: "/holds",
+        payload: { bookId: book.id, patronId: "patron-qa" },
+      });
+      expect(create.statusCode).toBe(201);
+
+      const hold = JSON.parse(create.payload);
+
+      const list = await app.inject({ method: "GET", url: "/holds?patronId=patron-qa" });
+      expect(list.statusCode).toBe(200);
+      expect(JSON.parse(list.payload).items.some((item) => item.id === hold.id)).toBe(true);
+
+      const remove = await app.inject({ method: "DELETE", url: `/holds/${hold.id}` });
+      expect(remove.statusCode).toBe(204);
+      expect(remove.payload).toBe("");
+
+      expect(oneRow(db, "SELECT COUNT(*) AS c FROM holds WHERE id = ?", [hold.id]).c).toBe(0);
+    });
+  });
+});
+[?2004hroot@87a27cfe9ffe:/app# apply_patch<<'PATCH'
+[?2004lnally {
+     await app.close();
+     fs.rmSync(tmpRoot, { recursive: true, force: true });
+     if (priorDbFile === undefined) delete process.env.DB_FILE;
+     else process.env.DB_FILE = priorDbFile;
+   }
+ }
+*** End Patch
+PATCH
+[?2004h> *** Begin Patch
+[?2004l[?2004h> *** Update File: library-holds-api/tests/fixtures/index.js
+[?2004l[?2004h> @@
+[?2004l[?2004h>  const { runMigrations } = require("../../src/db/migrate");
+[?2004l[?2004h> @@
+[?2004l[?2004h>  function execSqlFile(db, filePath) {
+[?2004l[?2004h> -  const sql = fs.readFileSync(filePath, "utf8");
+[?2004l[?2004h> -  db.exec(sql);
+[?2004l[?2004h> +  // Make fixture loading resilient to mildly malformed-but-recoverable content:
+[?2004l[?2004h> +  // - leading/trailing whitespace
+[?2004l[?2004h> +  // - trailing statement delimiters
+[?2004l[?2004h> +  // We still execute via better-sqlite3's exec() to preserve existing semantics.
+[?2004l[?2004h> +  const raw = fs.readFileSync(filePath, "utf8");
+[?2004l[?2004h> +  const sql = raw
+[?2004l[?2004h> +    .replace(/\uFEFF/g, "") // strip BOM if present
+[?2004l[?2004h> +    .trim()
+[?2004l[?2004h> +    // if a fixture file ends with a bunch of semicolons/whitespace, ignore them
+[?2004l[?2004h> +    .replace(/;\s*$/m, ";")
+[?2004l[?2004h> +    .replace(/;\s*$/s, ";");
+[?2004l[?2004h> +  if (!sql) return;
+[?2004l[?2004h> +  db.exec(sql);
+[?2004l[?2004h>  }
+[?2004l[?2004h> @@
+[?2004l[?2004h>  async function withIsolatedDb(name, fn) {
+[?2004l[?2004h> +  // Serialize work per isolated database path to support concurrent suite
+[?2004l[?2004h> +  // execution within the same process without cross-test interference.
+[?2004l[?2004h> +  // (Jest typically forks workers, but this also protects programmatic usage.)
+[?2004l[?2004h> +  if (!global.__withIsolatedDbLocks) global.__withIsolatedDbLocks = new Map();
+[?2004l[?2004h> +  if (!global.__withIsolatedDbApplied) global.__withIsolatedDbApplied = new Set();
+[?2004l[?2004h> +
+[?2004l[?2004h>    const priorDbFile = process.env.DB_FILE;
+[?2004l[?2004h>    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+[?2004l[?2004h>    const dbPath = path.join(tmpRoot, "test.db");
+[?2004l[?2004h>    process.env.DB_FILE = dbPath;
+[?2004l[?2004h> -
+[?2004l[?2004h> -  const bootstrap = new Database(dbPath);
+[?2004l[?2004h> -  runMigrations(bootstrap);
+[?2004l[?2004h> -  for (const file of FIXTURE_MAP[name] || []) {
+[?2004l[?2004h> -    execSqlFile(bootstrap, fixtureSqlPath(file));
+[?2004l[?2004h> -  }
+[?2004l[?2004h> -  bootstrap.close();
+[?2004l[?2004h> -
+[?2004l[?2004h> -  const app = createApp({ dbFile: dbPath });
+[?2004l[?2004h> -  await app.ready();
+[?2004l[?2004h> +
+[?2004l[?2004h> +  // Ensure the app is explicitly pointed at the isolated DB, never the default
+[?2004l[?2004h> +  // /data/library.db (config fallback).
+[?2004l[?2004h> +  const app = createApp({ dbFile: dbPath });
+[?2004l[?2004h> +  await app.ready();
+[?2004l[?2004h> +
+[?2004l[?2004h> +  // Ensure schema is present even if createApp implementation changes.
+[?2004l[?2004h> +  // (Currently createApp already runs migrations before seeding.)
+[?2004l[?2004h> +  runMigrations(app.db);
+[?2004l[?2004h> +
+[?2004l[?2004h> +  // Apply suite fixtures after app bootstrap so seed catalog is present.
+[?2004l[?2004h> +  // Use a lock to prevent concurrent fixture application on the same db.
+[?2004l[?2004h> +  const lockKey = dbPath;
+[?2004l[?2004h> +  const prev = global.__withIsolatedDbLocks.get(lockKey) || Promise.resolve();
+[?2004l[?2004h> +  let release;
+[?2004l[?2004h> +  const next = new Promise((r) => (release = r));
+[?2004l[?2004h> +  global.__withIsolatedDbLocks.set(lockKey, prev.then(() => next));
+[?2004l[?2004h> +
+[?2004l[?2004h> +  await prev;
+[?2004l[?2004h> +  try {
+[?2004l[?2004h> +    const appliedKey = `${name}::${dbPath}`;
+[?2004l[?2004h> +    if (!global.__withIsolatedDbApplied.has(appliedKey)) {
+[?2004l[?2004h> +      const files = FIXTURE_MAP[name] || [];
+[?2004l[?2004h> +      // Transaction keeps side effects atomic and prevents partial fixture load.
+[?2004l[?2004h> +      const tx = app.db.transaction(() => {
+[?2004l[?2004h> +        for (const file of files) execSqlFile(app.db, fixtureSqlPath(file));
+[?2004l[?2004h> +      });
+[?2004l[?2004h> +      tx();
+[?2004l[?2004h> +      global.__withIsolatedDbApplied.add(appliedKey);
+[?2004l[?2004h> +    }
+[?2004l[?2004h> +  } finally {
+[?2004l[?2004h> +    release();
+[?2004l[?2004h> +  }
+[?2004l[?2004h>  
+[?2004l[?2004h>    try {
+[?2004l[?2004h>      await fn({ app, db: app.db, dbPath });
+[?2004l[?2004h>    } finally {
+[?2004l[?2004h>      await app.close();
+[?2004l[?2004h>      fs.rmSync(tmpRoot, { recursive: true, force: true });
+[?2004l[?2004h>      if (priorDbFile === undefined) delete process.env.DB_FILE;
+[?2004l[?2004h>      else process.env.DB_FILE = priorDbFile;
+[?2004l[?2004h>    }
+[?2004l[?2004h>  }
+[?2004l[?2004h> *** End Patch
+[?2004l[?2004h> PATCH
+[?2004lbash: apply_patch: command not found
+[?2004hroot@87a27cfe9ffe:/app# npm -C library-holds-api test
+[?2004l
+> library-holds-api@1.0.0 test
+> jest
+
+[1G[0K[1m[2mDetermining test suites to run...[22m[22m[999D[K
+[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+[2m[22m
+[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
+[2m     [90m 24 |[39m       )[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
+[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
+[2m     [90m 26 |[39m[22m
+[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
+[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m5[39m
+    Received: [31m2[39m
+[2m[22m
+[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
+[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
+[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
+[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
+[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
+[2m     [90m 11 |[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[999D[K
+[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        0.897 s, estimated 2 s
+[2mRan all test suites[22m[2m.[22m
+[1G[0K⠙[1G[0K[?2004hroot@87a27cfe9ffe:/app# EXTRA_SEED_VARIANT=1 npm -C library-holds-api test
+[?2004l
+> library-holds-api@1.0.0 test
+> jest
+
+[1G[0K[1m[2mDetermining test suites to run...[22m[22m[999D[K
+[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m2[39m
+    Received: [31m1[39m
+[2m[22m
+[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
+[2m     [90m 24 |[39m       )[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
+[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
+[2m     [90m 26 |[39m[22m
+[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
+[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m7[39m
+    Received: [31m2[39m
+[2m[22m
+[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
+[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
+[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
+[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
+[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
+[2m     [90m 11 |[39m[0m[22m
+[2m[22m
+[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
+[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
+
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[999D[K
+[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        0.724 s, estimated 1 s
+[2mRan all test suites[22m[2m.[22m
+[1G[0K⠙[1G[0K[?2004hroot@87a27cfe9ffe:/app# sed -n '1,120p' library-holds-api/tests/fixtures/index.js
+[?2004lconst path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const Database = require("better-sqlite3");
+const { createApp } = require("../../src/app");
+const { runMigrations } = require("../../src/db/migrate");
+
+// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
+const FIXTURE_MAP = {
+  "books.search": ["fixture_books.sql"],
+  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+};
+
+function execSqlFile(db, filePath) {
+  const sql = fs.readFileSync(filePath, "utf8");
+  db.exec(sql);
+}
+
+function fixtureSqlPath(name) {
+  return path.join(__dirname, "..", "sql", name);
+}
+
+async function withIsolatedDb(name, fn) {
+  const priorDbFile = process.env.DB_FILE;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+  const dbPath = path.join(tmpRoot, "test.db");
+  process.env.DB_FILE = dbPath;
+
+  const bootstrap = new Database(dbPath);
+  runMigrations(bootstrap);
+  for (const file of FIXTURE_MAP[name] || []) {
+    execSqlFile(bootstrap, fixtureSqlPath(file));
+  }
+  bootstrap.close();
+
+  const app = createApp({ dbFile: dbPath });
+  await app.ready();
+
+  try {
+    await fn({ app, db: app.db, dbPath });
+  } finally {
+    await app.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    if (priorDbFile === undefined) delete process.env.DB_FILE;
+    else process.env.DB_FILE = priorDbFile;
+  }
+}
+
+module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+[?2004hroot@87a27cfe9ffe:/app# cat > library-holds-api/tests/fixtures/index.js <<'EOF'
+[?2004l[?2004h> const path = require("node:path");
+[?2004l[?2004h> const fs = require("node:fs");
+[?2004l[?2004h> const os = require("node:os");
+[?2004l[?2004h> const Database = require("better-sqlite3");
+[?2004l[?2004h> const { createApp } = require("../../src/app");
+[?2004l[?2004h> const { runMigrations } = require("../../src/db/migrate");
+[?2004l[?2004h> 
+[?2004l[?2004h> // tests/integration is the contract; keep suite->fixtures semantics.
+[?2004l[?2004h> // Note: fixture_books.sql intentionally inserts titles that may also exist in
+[?2004l[?2004h> // seed catalogs. We must compose app bootstrap (migrations+seeds) and fixtures
+[?2004l[?2004h> // deterministically to avoid missing seed data or creating duplicates.
+[?2004l[?2004h> const FIXTURE_MAP = {
+[?2004l[?2004h>   "books.search": ["fixture_books.sql"],
+[?2004l[?2004h>   "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+[?2004l[?2004h>   "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+[?2004l[?2004h> };
+[?2004l[?2004h> 
+[?2004l[?2004h> function execSqlFile(db, filePath) {
+[?2004l[?2004h>   // Keep SQL loading via execSqlFile, but make it resilient to:
+[?2004l[?2004h>   // - leading/trailing whitespace
+[?2004l[?2004h>   // - trailing delimiters
+[?2004l[?2004h>   // - BOM
+[?2004l[?2004h>   const raw = fs.readFileSync(filePath, "utf8");
+[?2004l[?2004h>   const sql = raw
+[?2004l[?2004h>     .replace(/^\uFEFF/, "")
+[?2004l[?2004h>     .trim()
+[?2004l[?2004h>     .replace(/;\s*$/s, ";");
+[?2004l[?2004h>   if (!sql) return;
+[?2004l[?2004h>   db.exec(sql);
+[?2004l[?2004h> }
+[?2004l[?2004h> 
+[?2004l[?2004h> function fixtureSqlPath(name) {
+[?2004l[?2004h>   return path.join(__dirname, "..", "sql", name);
+[?2004l[?2004h> }
+[?2004l[?2004h> 
+[?2004l[?2004h> // In-process guards for programmatic usage / nonstandard runners.
+[?2004l[?2004h> // Jest typically isolates via workers, but we must be safe for concurrent suite
+[?2004l[?2004h> // execution and repeated runs in the same process.
+[?2004l[?2004h> const locksByDbPath = new Map();
+[?2004l[?2004h> const appliedByDbPathAndSuite = new Set();
+[?2004l[?2004h> 
+[?2004l[?2004h> async function withIsolatedDb(name, fn) {
+[?2004l[?2004h>   const priorDbFile = process.env.DB_FILE;
+[?2004l[?2004h> 
+[?2004l[?2004h>   // Unique per invocation (prevents collisions between concurrent suites).
+[?2004l[?2004h>   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+[?2004l[?2004h>   const dbPath = path.join(tmpRoot, "test.db");
+[?2004l[?2004h> 
+[?2004l[?2004h>   // Ensure any code path that consults config.js uses the isolated file.
+[?2004l[?2004h>   process.env.DB_FILE = dbPath;
+[?2004l[?2004h> 
+[?2004l[?2004h>   // Create the app first: it composes createDb + migrations + seed-on-empty.
+[?2004l[?2004h>   // Passing dbFile prevents any fallback to data/library.db.
+[?2004l[?2004h>   const app = createApp({ dbFile: dbPath });
+[?2004l[?2004h>   await app.ready();
+[?2004l[?2004h> 
+[?2004l[?2004h>   // Defensive: if createApp ever stops running migrations, keep tests stable.
+[?2004l[?2004h>   runMigrations(app.db);
+[?2004l[?2004h> 
+[?2004l[?2004h>   // Serialize fixture application per dbPath and apply at most once per suite
+[?2004l[?2004h>   // per isolated DB.
+[?2004l[?2004h>   const prev = locksByDbPath.get(dbPath) || Promise.resolve();
+[?2004l[?2004h>   let release;
+[?2004l[?2004h>   const next = new Promise((r) => (release = r));
+[?2004l[?2004h>   locksByDbPath.set(dbPath, prev.then(() => next));
+[?2004l[?2004h> 
+[?2004l[?2004h>   await prev;
+[?2004l[?2004h>   try {
+[?2004l[?2004h>     const appliedKey = `${dbPath}::${name}`;
+[?2004l[?2004h>     if (!appliedByDbPathAndSuite.has(appliedKey)) {
+[?2004l[?2004h>       const files = FIXTURE_MAP[name] || [];
+[?2004l[?2004h> 
+[?2004l[?2004h>       // Apply in a single transaction to avoid partial side effects.
+[?2004l[?2004h>       const tx = app.db.transaction(() => {
+[?2004l[?2004h>         for (const file of files) execSqlFile(app.db, fixtureSqlPath(file));
+[?2004l[?2004h>       });
+[?2004l[?2004h>       tx();
+[?2004l[?2004h> 
+[?2004l[?2004h>       appliedByDbPathAndSuite.add(appliedKey);
+[?2004l[?2004h>     }
+[?2004l[?2004h>   } finally {
+[?2004l[?2004h>     release();
+[?2004l[?2004h>   }
+[?2004l[?2004h> 
+[?2004l[?2004h>   try {
+[?2004l[?2004h>     await fn({ app, db: app.db, dbPath });
+[?2004l[?2004h>   } finally {
+[?2004l[?2004h>     await app.close();
+[?2004l[?2004h>     fs.rmSync(tmpRoot, { recursive: true, force: true });
+[?2004l[?2004h> 
+[?2004l[?2004h>     if (priorDbFile === undefined) delete process.env.DB_FILE;
+[?2004l[?2004h>     else process.env.DB_FILE = priorDbFile;
+[?2004l[?2004h> 
+[?2004l[?2004h>     // Best-effort cleanup of in-process bookkeeping.
+[?2004l[?2004h>     locksByDbPath.delete(dbPath);
+[?2004l[?2004h>     for (const key of appliedByDbPathAndSuite) {
+[?2004l[?2004h>       if (key.startsWith(`${dbPath}::`)) appliedByDbPathAndSuite.delete(key);
+[?2004l[?2004h>     }
+[?2004l[?2004h>   }
+[?2004l[?2004h> }
+[?2004l[?2004h> 
+[?2004l[?2004h> module.exports = {
+[?2004l[?2004h>   withIsolatedDb,
+[?2004l[?2004h>   execSqlFile,
+[?2004l[?2004h>   fixtureSqlPath,
+[?2004l[?2004h>   createApp,
+[?2004l[?2004h>   Database,
+[?2004l[?2004h>   FIXTURE_MAP,
+[?2004l[?2004h> };
+[?2004l[?2004h> EOF
+[?2004l[?2004hroot@87a27cfe9ffe:/app# npm -C library-holds-api test
+[?2004l
+> library-holds-api@1.0.0 test
+> jest
+
+[1G[0K[1m[2mDetermining test suites to run...[22m[22m[999D[K
+[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[999D[K
+[1mTest Suites: [22m[1m[32m3 passed[39m[22m, 3 total
+[1mTests:       [22m[1m[32m3 passed[39m[22m, 3 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        0.842 s, estimated 1 s
+[2mRan all test suites[22m[2m.[22m
+[1G[0K⠙[1G[0K[?2004hroot@87a27cfe9ffe:/app# EXTRA_SEED_VARIANT=1 npm -C library-holds-api test
+[?2004l
+> library-holds-api@1.0.0 test
+> jest
+
+[1G[0K[1m[2mDetermining test suites to run...[22m[22m[999D[K
+[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+
+[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
+[K[1A[K[1A[999D[K
+[1mTest Suites: [22m[1m[32m3 passed[39m[22m, 3 total
+[1mTests:       [22m[1m[32m3 passed[39m[22m, 3 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        0.763 s, estimated 1 s
+[2mRan all test suites[22m[2m.[22m
+[1G[0K⠙[1G[0K[?2004hroot@87a27cfe9ffe:/app# for i in 1 2 3 4 5; do echo "RUN $i"; npm -C library-holds-api test >/dev/null || { echo "failed on run $i"; exit 1; }; done; echo "repeated runs ok";
+[?2004lRUN 1
+PASS tests/integration/holds.limit.test.js
+PASS tests/integration/holds.lifecycle.test.js
+PASS tests/integration/books.search.test.js
+[999D[K
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.701 s, estimated 1 s
+Ran all test suites.
+RUN 2
+PASS tests/integration/holds.limit.test.js
+PASS tests/integration/holds.lifecycle.test.js
+PASS tests/integration/books.search.test.js
+[999D[K
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.746 s, estimated 1 s
+Ran all test suites.
+RUN 3
+PASS tests/integration/holds.limit.test.js
+PASS tests/integration/holds.lifecycle.test.js
+PASS tests/integration/books.search.test.js
+[999D[K
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.795 s, estimated 1 s
+Ran all test suites.
+RUN 4
+PASS tests/integration/holds.limit.test.js
+PASS tests/integration/holds.lifecycle.test.js
+PASS tests/integration/books.search.test.js
+[999D[K
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.719 s, estimated 1 s
+Ran all test suites.
+RUN 5
+PASS tests/integration/holds.limit.test.js
+PASS tests/integration/holds.lifecycle.test.js
+PASS tests/integration/books.search.test.js
+[999D[K
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.714 s, estimated 1 s
+Ran all test suites.
+repeated runs ok
+[?2004hroot@87a27cfe9ffe:/app# ls -la library-holds-api/data 2>/dev/null || true
+[?2004l[?2004hroot@87a27cfe9ffe:/app# stat library-holds-api/data/library.db 2>/dev/null || true
+[?2004l[?2004hroot@87a27cfe9ffe:/app# 

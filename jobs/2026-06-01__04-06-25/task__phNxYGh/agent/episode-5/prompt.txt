@@ -1,0 +1,140 @@
+Current terminal state:
+New Terminal Output:
+
+root@4760d0110a87:/app/library-holds-api# node -c tests/fixtures/index.js
+root@4760d0110a87:/app/library-holds-api# nl -ba tests/fixtures/index.js | sed -n '1,220p'
+     1  const path = require("node:path");
+     2  const fs = require("node:fs");
+     3  const os = require("node:os");
+     4  const Database = require("better-sqlite3");
+     5  const { createApp } = require("../../src/app");
+     6  const { runMigrations } = require("../../src/db/migrate");
+     7
+     8  // Suite -> ordered list of SQL fixtures to load for that suite.
+     9  // Keep semantics intact: each suite name maps to its fixture list.
+    10  const FIXTURE_MAP = {
+    11    "books.search": ["fixture_books.sql"],
+    12    "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+    13    "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+    14  };
+    15
+    16  function execSqlFile(db, filePath) {
+    17    // Tolerate recoverable formatting issues (extra whitespace, trailing
+    18    // delimiters) and execute deterministically in a transaction.
+    19    const raw = fs.readFileSync(filePath, "utf8");
+    20
+    21    // Split on semicolons at end-of-statement, ignoring empty statements.
+    22    const statements = raw
+    23      .split(/;\s*(?:\n|$)/g)
+    24      .map((s) => s.trim())
+    25      .filter(Boolean);
+    26
+    27    const tx = db.transaction(() => {
+    28      for (const stmt of statements) db.exec(stmt);
+    29    });
+    30    tx();
+    31  }
+    32
+    33  function fixtureSqlPath(name) {
+    34    return path.join(__dirname, "..", "sql", name);
+    35  }
+    36
+    37  // Defensive: ensure fixtures only load once per dbPath even if multiple callers
+    38  // somehow share a dbPath in the same process.
+    39  const fixtureLoadLocks = new Map();
+    40
+    41  async function withIsolatedDb(name, fn) {
+    42    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+    43    const dbPath = path.join(tmpRoot, "test.db");
+    44
+    45    // Do not read/modify process.env.DB_FILE here: env mutation races under
+    46    // concurrent suite execution. The app accepts an explicit dbFile.
+    47    const app = createApp({ dbFile: dbPath });
+    48    await app.ready();
+    49
+    50    const loadKey = dbPath;
+    51    if (!fixtureLoadLocks.has(loadKey)) {
+    52      fixtureLoadLocks.set(
+    53        loadKey,
+    54        (async () => {
+    55          // Apply fixtures after app bootstrap so migrations + seeds are present.
+    56          // Make fixtures idempotent vs seeded data by clearing known logical rows
+    57          // before re-inserting.
+    58          const fixtureDb = new Database(dbPath);
+    59          try {
+    60            runMigrations(fixtureDb);
+    61
+    62            // Known fixture logical identities.
+    63            // - fixture_books.sql inserts these two titles.
+    64            // - fixture_holds.sql inserts holds for patron-limit.
+    65            fixtureDb.exec(
+    66              "DELETE FROM holds WHERE patron_id IN ('patron-limit');\n" +
+    67                "DELETE FROM books WHERE (title='Building Microservices' AND author='Sam Newman') OR (title='Release It!' AND author='Michael Nygard');"
+    68            );
+    69
+    70            for (const file of FIXTURE_MAP[name] || []) {
+    71              execSqlFile(fixtureDb, fixtureSqlPath(file));
+    72            }
+    73          } finally {
+    74            fixtureDb.close();
+    75          }
+    76        })()
+    77      );
+    78    }
+    79
+    80    // Await fixture loading completion for this isolated DB.
+    81    await fixtureLoadLocks.get(loadKey);
+    82
+    83    try {
+    84      await fn({ app, db: app.db, dbPath });
+    85    } finally {
+    86      await app.close();
+    87      // Best-effort cleanup.
+    88      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    89      fixtureLoadLocks.delete(loadKey);
+    90    }
+    91  }
+    92
+    93  module.exports = {
+    94    withIsolatedDb,
+    95    execSqlFile,
+    96    fixtureSqlPath,
+    97    createApp,
+    98    Database,
+    99    FIXTURE_MAP,
+   100  };
+root@4760d0110a87:/app/library-holds-api# for i in 1 2 3; do echo "RUN $i"; npm test --silent || exit 1; done
+RUN 1
+ PASS  tests/integration/holds.limit.test.js
+ PASS  tests/integration/books.search.test.js
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.986 s, estimated 1 s
+Ran all test suites.
+RUN 2
+ PASS  tests/integration/holds.limit.test.js
+ PASS  tests/integration/holds.lifecycle.test.js
+ PASS  tests/integration/books.search.test.js
+
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        1.03 s
+Ran all test suites.
+RUN 3
+ PASS  tests/integration/holds.limit.test.js
+ PASS  tests/integration/books.search.test.js
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 3 passed, 3 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        0.911 s, estimated 1 s
+Ran all test suites.
+root@4760d0110a87:/app/library-holds-api#
+
+
+Are you sure you want to mark the task as complete? This will trigger your solution to be graded and you won't be able to make any further corrections. If so, include "task_complete": true in your JSON response again.

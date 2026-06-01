@@ -1,0 +1,35 @@
+{
+  "analysis": "Tests are failing because the isolated DB created in withIsolatedDb only runs migrations + suite fixtures; it does not run the seed/bootstrap step that integration tests assume is present (catalog size expected 5/7, but only 2 from fixture_books.sql). The comment indicates prior ordering bug (exec suite sql before createApp to avoid duplicate seed titles), implying createApp (or app.ready) runs seeds and can conflict with fixtures. We need a deterministic composition: migrations -> app bootstrap/seeds -> suite fixtures (or vice versa) without duplicate side effects, while keeping endpoint behavior unchanged. Also current code mutates global process.env.DB_FILE, which is unsafe for concurrent suite execution and repeated runs; it can also race and point to wrong DB. We should avoid global env mutation and instead pass dbFile explicitly everywhere. We need to inspect createApp and seed behavior, then adjust withIsolatedDb to: create unique temp db per call, run migrations, create app with dbFile, run app.ready (which seeds), then load fixtures in a guarded/normalized way (idempotent per db) using better-sqlite3 directly and execSqlFile, then proceed. Also ensure cleanup and no leakage to data/library.db.",
+  "plan": "1) Inspect src/app and DB init/seed code to confirm when seeds run and how DB_FILE env is used. 2) Inspect fixture SQL files to see what they contain (books/holds) and whether they conflict with seeds (duplicate titles). 3) Implement a safer withIsolatedDb: do not touch process.env.DB_FILE; generate unique dbPath; run migrations; create app({dbFile:dbPath}); await app.ready() (seeds happen); then open a separate better-sqlite3 connection to the same dbPath and exec fixture SQL inside a single transaction, after normalizing SQL to ignore empty statements/trailing delimiters; close it; continue with fn. 4) Add a per-dbPath in-memory lock/map to prevent concurrent double fixture loading if withIsolatedDb is called twice with same dbPath (defensive) and to ensure deterministic ordering even under concurrent test execution. 5) Re-run tests with and without EXTRA_SEED_VARIANT=1, and run the full suite multiple times to ensure stability.",
+  "commands": [
+    {
+      "keystrokes": "sed -n '1,220p' src/app.js\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "ls -la src/db\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "ls -la src\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "rg -n \"seed|seeds|EXTRA_SEED_VARIANT|DB_FILE\" src -S || true\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "ls -la tests/sql\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,200p' tests/sql/fixture_books.sql\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,200p' tests/sql/fixture_holds.sql\n",
+      "duration": 0.1
+    }
+  ],
+  "task_complete": false
+}

@@ -1,0 +1,148 @@
+New Terminal Output:
+root@87a27cfe9ffe:/app# ls -la
+total 12
+drwxr-xr-x 1 root root 4096 May 30 03:28 .
+drwxr-xr-x 1 root root 4096 Jun  1 11:06 ..
+drwxr-xr-x 1 root root 4096 May 30 03:03 library-holds-api
+root@87a27cfe9ffe:/app# ls -la library-holds-api
+total 232
+drwxr-xr-x   1 root root   4096 May 30 03:03 .
+drwxr-xr-x   1 root root   4096 May 30 03:28 ..
+-rw-r--r--   1 root root     24 May 30 03:07 .gitignore
+-rw-r--r--   1 root root    122 May 30 03:07 jest.config.js
+drwxr-xr-x   2 root root   4096 May 30 03:03 migrations
+drwxr-xr-x 310 root root  12288 May 30 03:31 node_modules
+-rw-r--r--   1 root root 183867 May 30 03:31 package-lock.json
+-rw-r--r--   1 root root    511 May 30 03:07 package.json
+drwxr-xr-x   2 root root   4096 May 30 03:03 scripts
+drwxr-xr-x   2 root root   4096 May 30 03:03 seeds
+drwxr-xr-x   6 root root   4096 May 30 03:03 src
+drwxr-xr-x   6 root root   4096 May 30 03:03 tests
+root@87a27cfe9ffe:/app# find library-holds-api/tests -maxdepth 3 -type f -print
+library-holds-api/tests/sql/fixture_books.sql
+library-holds-api/tests/sql/fixture_holds.sql
+library-holds-api/tests/integration/holds.limit.test.js
+library-holds-api/tests/integration/holds.lifecycle.test.js
+library-holds-api/tests/integration/books.search.test.js
+library-holds-api/tests/fixtures/index.js
+library-holds-api/tests/helpers/http.js
+library-holds-api/tests/helpers/db.js
+root@87a27cfe9ffe:/app# sed -n '1,200p' library-holds-api/tests/fixtures/index.js
+const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const Database = require("better-sqlite3");
+const { createApp } = require("../../src/app");
+const { runMigrations } = require("../../src/db/migrate");
+
+// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
+const FIXTURE_MAP = {
+  "books.search": ["fixture_books.sql"],
+  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
+  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
+};
+
+function execSqlFile(db, filePath) {
+  const sql = fs.readFileSync(filePath, "utf8");
+  db.exec(sql);
+}
+
+function fixtureSqlPath(name) {
+  return path.join(__dirname, "..", "sql", name);
+}
+
+async function withIsolatedDb(name, fn) {
+  const priorDbFile = process.env.DB_FILE;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
+  const dbPath = path.join(tmpRoot, "test.db");
+  process.env.DB_FILE = dbPath;
+
+  const bootstrap = new Database(dbPath);
+  runMigrations(bootstrap);
+  for (const file of FIXTURE_MAP[name] || []) {
+    execSqlFile(bootstrap, fixtureSqlPath(file));
+  }
+  bootstrap.close();
+
+  const app = createApp({ dbFile: dbPath });
+  await app.ready();
+
+  try {
+    await fn({ app, db: app.db, dbPath });
+  } finally {
+    await app.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    if (priorDbFile === undefined) delete process.env.DB_FILE;
+    else process.env.DB_FILE = priorDbFile;
+  }
+}
+
+module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@87a27cfe9ffe:/app# grep -RIn "withIsolatedDb" -n library-holds-api | head
+grep -RIn "function execSqlFile\|execSqlFile" library-holds-api/tests library-holds-api/src | head -n 50
+npm -C library-holds-api test
+library-holds-api/tests/integration/holds.limit.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/holds.limit.test.js:6:    await withIsolatedDb("holds.limit", async ({ app, db }) => {
+library-holds-api/tests/integration/holds.lifecycle.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/holds.lifecycle.test.js:6:    await withIsolatedDb("holds.lifecycle", async ({ app, db }) => {
+library-holds-api/tests/integration/books.search.test.js:1:const { withIsolatedDb } = require("../fixtures");
+library-holds-api/tests/integration/books.search.test.js:6:    await withIsolatedDb("books.search", async ({ app, db }) => {
+library-holds-api/tests/fixtures/index.js:24:async function withIsolatedDb(name, fn) {
+library-holds-api/tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@87a27cfe9ffe:/app# grep -RIn "function execSqlFile\|execSqlFile" library-holds-api/tests library-holds-api/src | head -n 50
+library-holds-api/tests/fixtures/index.js:15:function execSqlFile(db, filePath) {
+library-holds-api/tests/fixtures/index.js:33:    execSqlFile(bootstrap, fixtureSqlPath(file));
+library-holds-api/tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
+root@87a27cfe9ffe:/app# npm -C library-holds-api test
+
+> library-holds-api@1.0.0 test
+> jest
+
+ FAIL  tests/integration/holds.limit.test.js
+  ● hold limit regression › enforces max active holds per patron
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      23 |         [patronId],
+      24 |       );
+    > 25 |       expect(books.length).toBe(2);
+         |                            ^
+      26 |
+      27 |       const first = await app.inject({
+      28 |         method: "POST",
+
+      at toBe (tests/integration/holds.limit.test.js:25:28)
+      at fn (tests/fixtures/index.js:41:11)
+      at Object.<anonymous> (tests/integration/holds.limit.test.js:6:5)
+
+ FAIL  tests/integration/books.search.test.js
+  ● GET /books search › returns matching books and stable ordering
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 2
+
+       6 |     await withIsolatedDb("books.search", async ({ app, db }) => {
+       7 |       const catalogSize = process.env.EXTRA_SEED_VARIANT === "1" ? 7 : 5;
+    >  8 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books").c).toBe(catalogSize);
+         |                                                               ^
+       9 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'").c).toBe(1);
+      10 |       expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'").c).toBeGreaterThan(0);
+      11 |
+
+      at toBe (tests/integration/books.search.test.js:8:63)
+      at fn (tests/fixtures/index.js:41:11)
+      at Object.<anonymous> (tests/integration/books.search.test.js:6:5)
+
+ PASS  tests/integration/holds.lifecycle.test.js
+
+Test Suites: 2 failed, 1 passed, 3 total
+Tests:       2 failed, 1 passed, 3 total
+Snapshots:   0 total
+Time:        1.571 s
+Ran all test suites.
+root@87a27cfe9ffe:/app#

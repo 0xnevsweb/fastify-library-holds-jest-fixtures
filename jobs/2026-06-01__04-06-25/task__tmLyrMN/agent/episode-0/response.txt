@@ -1,0 +1,59 @@
+{
+  "analysis": "We are at /app with no prior commands run. The task is to fix ordering/composition bugs in /app/library-holds-api/tests/fixtures/index.js, specifically around withIsolatedDb composing: migrations, app bootstrap, and suite fixture loading. Must not modify tests/integration, must not leak to data/library.db, must preserve FIXTURE_MAP semantics and SQL loading via execSqlFile, and ensure determinism across repeated runs in same process, concurrent suite execution, and mildly malformed fixture SQL/event content.",
+  "plan": "1) Inspect the repo structure and current fixture helpers to understand withIsolatedDb, FIXTURE_MAP, and execSqlFile usage. 2) Run the authoritative integration tests to reproduce the flake and identify ordering issues. 3) Update tests/fixtures/index.js (and only supporting fixture helper code if needed) to enforce a strict, deterministic lifecycle: create unique temp DB per suite invocation, run migrations exactly once per isolated DB, then bootstrap app bound to that DB, then load suite fixtures exactly once with idempotent/transactional semantics; ensure no writes ever hit data/library.db by forcing DB path/env at bootstrap. 4) Add lightweight internal locking/once-guards keyed by isolated DB path to prevent duplicate side effects when suites run concurrently or when withIsolatedDb is called multiple times in one process. 5) Re-run tests under both default and EXTRA_SEED_VARIANT=1 to verify determinism and correctness.",
+  "commands": [
+    {
+      "keystrokes": "ls -la\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "cd /app/library-holds-api\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "find tests -maxdepth 3 -type f -print\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,200p' tests/fixtures/index.js\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '200,400p' tests/fixtures/index.js\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "grep -RIn \"function withIsolatedDb\\|withIsolatedDb\" -n tests/fixtures\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "grep -RIn \"FIXTURE_MAP\" -n tests/fixtures\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "grep -RIn \"execSqlFile\" -n .\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,200p' tests/fixtures/execSqlFile.js 2>/dev/null || true\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,200p' tests/fixtures/sql.js 2>/dev/null || true\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "ls -la tests/fixtures\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "sed -n '1,120p' package.json\n",
+      "duration": 0.1
+    },
+    {
+      "keystrokes": "npm test --silent\n",
+      "duration": 1.0
+    }
+  ],
+  "task_complete": false
+}

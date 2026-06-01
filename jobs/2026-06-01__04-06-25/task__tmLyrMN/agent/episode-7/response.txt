@@ -1,0 +1,15 @@
+{
+  "analysis": "After rewriting tests/fixtures/index.js to bootstrap the app (and thus seeds) before applying fixtures, all default-seed integration tests pass. EXTRA_SEED_VARIANT=1 test run has been started but we don’t yet have its results; need to wait for completion to confirm both seed variants pass.",
+  "plan": "Wait for the EXTRA_SEED_VARIANT=1 jest run to finish and confirm all suites pass. If any fail, inspect output and adjust fixture harness accordingly, but likely it will pass since it’s the same composition with extra seeds.",
+  "commands": [
+    {
+      "keystrokes": "\n",
+      "duration": 10.0
+    },
+    {
+      "keystrokes": "\n",
+      "duration": 10.0
+    }
+  ],
+  "task_complete": false
+}
