@@ -15,8 +15,13 @@ if [ "$PWD" = "/" ]; then
     exit 1
 fi
 
+python3 -m pip install --quiet --no-cache-dir --break-system-packages \
+    --no-index --find-links=/opt/verifier/wheels \
+    pytest==8.4.1 pytest-json-ctrf==0.3.5
+
 set +e
-python3 -m pytest --ctrf /logs/verifier/ctrf.json /tests/test_outputs.py -rA
+python3 -m pytest -o cache_dir=/tmp/pytest_cache \
+    --ctrf /logs/verifier/ctrf.json /tests/test_outputs.py -rA
 
 # Produce reward file (REQUIRED)
 if [ $? -eq 0 ]; then

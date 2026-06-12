@@ -5,7 +5,6 @@ const Database = require("better-sqlite3");
 const { createApp } = require("../../src/app");
 const { runMigrations } = require("../../src/db/migrate");
 
-// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
 const FIXTURE_MAP = {
   "books.search": ["fixture_books.sql"],
   "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],

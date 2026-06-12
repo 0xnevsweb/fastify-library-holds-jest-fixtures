@@ -1,1185 +1,0 @@
-[?2004hroot@65c6d9ede027:/app# asciinema rec --stdin /logs/agent/recording.cast
-[?2004l[0;32masciinema: recording asciicast to /logs/agent/recording.cast[0m
-[0;32masciinema: press <ctrl-d> or type "exit" when you're done[0m
-[?2004hroot@65c6d9ede027:/app# clear
-[?2004l[H[J[3J[?2004hroot@65c6d9ede027:/app# ls -la
-[?2004ltotal 12
-drwxr-xr-x 1 root root 4096 May 30 03:28 .
-drwxr-xr-x 1 root root 4096 Jun  1 11:06 ..
-drwxr-xr-x 1 root root 4096 May 30 03:03 library-holds-api
-[?2004hroot@65c6d9ede027:/app# cd /app/library-holds-api
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# find tests -maxdepth 3 -type f -print
-[?2004ltests/sql/fixture_books.sql
-tests/sql/fixture_holds.sql
-tests/integration/holds.limit.test.js
-tests/integration/holds.lifecycle.test.js
-tests/integration/books.search.test.js
-tests/fixtures/index.js
-tests/helpers/http.js
-tests/helpers/db.js
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/index.js
-[?2004lconst path = require("node:path");
-const fs = require("node:fs");
-const os = require("node:os");
-const Database = require("better-sqlite3");
-const { createApp } = require("../../src/app");
-const { runMigrations } = require("../../src/db/migrate");
-
-// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
-const FIXTURE_MAP = {
-  "books.search": ["fixture_books.sql"],
-  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
-  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
-};
-
-function execSqlFile(db, filePath) {
-  const sql = fs.readFileSync(filePath, "utf8");
-  db.exec(sql);
-}
-
-function fixtureSqlPath(name) {
-  return path.join(__dirname, "..", "sql", name);
-}
-
-async function withIsolatedDb(name, fn) {
-  const priorDbFile = process.env.DB_FILE;
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
-  const dbPath = path.join(tmpRoot, "test.db");
-  process.env.DB_FILE = dbPath;
-
-  const bootstrap = new Database(dbPath);
-  runMigrations(bootstrap);
-  for (const file of FIXTURE_MAP[name] || []) {
-    execSqlFile(bootstrap, fixtureSqlPath(file));
-  }
-  bootstrap.close();
-
-  const app = createApp({ dbFile: dbPath });
-  await app.ready();
-
-  try {
-    await fn({ app, db: app.db, dbPath });
-  } finally {
-    await app.close();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-    if (priorDbFile === undefined) delete process.env.DB_FILE;
-    else process.env.DB_FILE = priorDbFile;
-  }
-}
-
-module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '200,400p' tests/fixtures/index.js
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# grep -RIn "function withIsolatedDb\|withIsolatedDb" -n tests/fixtures
-[?2004ltests/fixtures/index.js:24:async function withIsolatedDb(name, fn) {
-tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# grep -RIn "FIXTURE_MAP" -n tests/fixtures
-[?2004ltests/fixtures/index.js:9:const FIXTURE_MAP = {
-tests/fixtures/index.js:32:  for (const file of FIXTURE_MAP[name] || []) {
-tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# grep -RIn "execSqlFile" -n .
-[?2004l./tests/fixtures/index.js:15:function execSqlFile(db, filePath) {
-./tests/fixtures/index.js:33:    execSqlFile(bootstrap, fixtureSqlPath(file));
-./tests/fixtures/index.js:50:module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
-sed -n '1,200p' tests/fixtures/execSqlFile.js 2>/dev/null || true
-sed -n '1,200p' tests/fixtures/sql.js 2>/dev/null || true
-ls -la tests/fixtures
-sed -n '1,120p' package.json
-npm test --silent
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/execSqlFile.js 2>/dev/null || true
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/fixtures/sql.js 2>/dev/null || true
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# ls -la tests/fixtures
-[?2004ltotal 12
-drwxr-xr-x 2 root root 4096 May 30 04:14 .
-drwxr-xr-x 6 root root 4096 May 30 03:03 ..
--rw-r--r-- 1 root root 1586 May 30 04:14 index.js
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,120p' package.json
-[?2004l{
-  "name": "library-holds-api",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Fastify library holds API with missing Jest fixture harness",
-  "scripts": {
-    "start": "node src/server.js",
-    "test": "jest",
-    "migrate": "node src/db/migrate.js",
-    "reset-db": "node scripts/reset-db.js"
-  },
-  "engines": {
-    "node": "22.11.0"
-  },
-  "dependencies": {
-    "better-sqlite3": "9.6.0",
-    "fastify": "4.28.1"
-  },
-  "devDependencies": {
-    "jest": "29.7.0",
-    "supertest": "7.0.0"
-  }
-}
-[?2004hroot@65c6d9ede027:/app/library-holds-api# npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m2[39m
-    Received: [31m1[39m
-[2m[22m
-[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
-[2m     [90m 24 |[39m       )[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
-[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
-[2m     [90m 26 |[39m[22m
-[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
-[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m5[39m
-    Received: [31m2[39m
-[2m[22m
-[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
-[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
-[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
-[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
-[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
-[2m     [90m 11 |[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        1.329 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,220p' src/app.js
-[?2004lconst Fastify = require("fastify");
-const { createDb } = require("./db/connection");
-const { runMigrations } = require("./db/migrate");
-const { seedBooks } = require("./db/seed");
-const { createBookService } = require("./services/bookService");
-const { createHoldService } = require("./services/holdService");
-const { registerBookRoutes } = require("./routes/books");
-const { registerHoldRoutes } = require("./routes/holds");
-const { registerHealthRoute } = require("./routes/health");
-
-function createApp({ dbFile } = {}) {
-  const fastify = Fastify({ logger: false });
-  const db = createDb(dbFile);
-  runMigrations(db);
-  const count = db.prepare("SELECT COUNT(*) AS count FROM books").get().count;
-  if (count === 0) {
-    seedBooks(db);
-  }
-
-  fastify.decorate("db", db);
-  fastify.decorate("bookService", createBookService(db));
-  fastify.decorate("holdService", createHoldService(db));
-
-  fastify.register(registerHealthRoute);
-  fastify.register(registerBookRoutes);
-  fastify.register(registerHoldRoutes);
-
-  fastify.addHook("onClose", (instance, done) => {
-    instance.db.close();
-    done();
-  });
-
-  return fastify;
-}
-
-module.exports = { createApp };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' src/db/index.js 2>/dev/null || true
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# find src/db -maxdepth 2 -type f -print
-[?2004lsrc/db/seed.js
-src/db/connection.js
-src/db/migrate.js
-src/db/queries/meta.js
-src/db/queries/holds.js
-src/db/queries/books.js
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' src/db/connection.js 2>/dev/null || true
-[?2004lconst Database = require("better-sqlite3");
-const { dbFile } = require("../config");
-
-function createDb(file = dbFile) {
-  return new Database(file);
-}
-
-module.exports = { createDb };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,260p' src/db/migrate.js
-[?2004lconst fs = require("node:fs");
-const path = require("node:path");
-const { createDb } = require("./connection");
-
-function migrationSql() {
-  return fs.readFileSync(
-    path.join(__dirname, "..", "..", "migrations", "001_init.sql"),
-    "utf8",
-  );
-}
-
-function runMigrations(db) {
-  db.exec(migrationSql());
-}
-
-if (require.main === module) {
-  const db = createDb();
-  runMigrations(db);
-  db.close();
-}
-
-module.exports = { runMigrations, migrationSql };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,220p' tests/helpers/db.js
-[?2004lfunction allRows(db, sql, params = []) {
-  return db.prepare(sql).all(...params);
-}
-
-function oneRow(db, sql, params = []) {
-  return db.prepare(sql).get(...params);
-}
-
-module.exports = { allRows, oneRow };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,260p' src/app.js
-[?2004lconst Fastify = require("fastify");
-const { createDb } = require("./db/connection");
-const { runMigrations } = require("./db/migrate");
-const { seedBooks } = require("./db/seed");
-const { createBookService } = require("./services/bookService");
-const { createHoldService } = require("./services/holdService");
-const { registerBookRoutes } = require("./routes/books");
-const { registerHoldRoutes } = require("./routes/holds");
-const { registerHealthRoute } = require("./routes/health");
-
-function createApp({ dbFile } = {}) {
-  const fastify = Fastify({ logger: false });
-  const db = createDb(dbFile);
-  runMigrations(db);
-  const count = db.prepare("SELECT COUNT(*) AS count FROM books").get().count;
-  if (count === 0) {
-    seedBooks(db);
-  }
-
-  fastify.decorate("db", db);
-  fastify.decorate("bookService", createBookService(db));
-  fastify.decorate("holdService", createHoldService(db));
-
-  fastify.register(registerHealthRoute);
-  fastify.register(registerBookRoutes);
-  fastify.register(registerHoldRoutes);
-
-  fastify.addHook("onClose", (instance, done) => {
-    instance.db.close();
-    done();
-  });
-
-  return fastify;
-}
-
-module.exports = { createApp };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,220p' src/db/connection.js
-[?2004lconst Database = require("better-sqlite3");
-const { dbFile } = require("../config");
-
-function createDb(file = dbFile) {
-  return new Database(file);
-}
-
-module.exports = { createDb };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' src/server.js
-[?2004lconst { createApp } = require("./app");
-
-const app = createApp();
-const port = Number(process.env.PORT || 3000);
-
-app.listen({ port, host: "0.0.0.0" }).catch((error) => {
-  process.stderr.write(`${error.stack}\n`);
-  process.exit(1);
-});
-[?2004hroot@65c6d9ede027:/app/library-holds-api# apply_patch <<'PATCH'
-[?2004l[?2004h> *** Begin Patch
-[?2004l[?2004h> *** Update File: tests/fixtures/index.js
-[?2004l[?2004h> @@
-[?2004l[?2004h>  const { createApp } = require("../../src/app");
-[?2004l[?2004h>  const { runMigrations } = require("../../src/db/migrate");
-[?2004l[?2004h> @@
-[?2004l[?2004h>  function execSqlFile(db, filePath) {
-[?2004l[?2004h> -  const sql = fs.readFileSync(filePath, "utf8");
-[?2004l[?2004h> -  db.exec(sql);
-[?2004l[?2004h> +  // Be tolerant of fixture files that contain extra whitespace, leading BOM,
-[?2004l[?2004h> +  // trailing delimiters, or empty content.
-[?2004l[?2004h> +  //
-[?2004l[?2004h> +  // NOTE: We intentionally keep execSqlFile as the single mechanism for loading
-[?2004l[?2004h> +  // suite SQL, per contract.
-[?2004l[?2004h> +  const sql = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
-[?2004l[?2004h> +  if (!sql) return;
-[?2004l[?2004h> +  db.exec(sql);
-[?2004l[?2004h>  }
-[?2004l[?2004h> @@
-[?2004l[?2004h>  async function withIsolatedDb(name, fn) {
-[?2004l[?2004h> -  const priorDbFile = process.env.DB_FILE;
-[?2004l[?2004h>    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
-[?2004l[?2004h>    const dbPath = path.join(tmpRoot, "test.db");
-[?2004l[?2004h> -  process.env.DB_FILE = dbPath;
-[?2004l[?2004h> -
-[?2004l[?2004h> -  const bootstrap = new Database(dbPath);
-[?2004l[?2004h> -  runMigrations(bootstrap);
-[?2004l[?2004h> -  for (const file of FIXTURE_MAP[name] || []) {
-[?2004l[?2004h> -    execSqlFile(bootstrap, fixtureSqlPath(file));
-[?2004l[?2004h> -  }
-[?2004l[?2004h> -  bootstrap.close();
-[?2004l[?2004h> +
-[?2004l[?2004h> +  // Compose deterministic setup steps without mutating process.env.DB_FILE.
-[?2004l[?2004h> +  // Mutating global env is unsafe under concurrent suite execution.
-[?2004l[?2004h> +  await setupIsolatedDb({ name, dbPath });
-[?2004l[?2004h> @@
-[?2004l[?2004h>    try {
-[?2004l[?2004h>      await fn({ app, db: app.db, dbPath });
-[?2004l[?2004h>    } finally {
-[?2004l[?2004h>      await app.close();
-[?2004l[?2004h>      fs.rmSync(tmpRoot, { recursive: true, force: true });
-[?2004l[?2004h> -    if (priorDbFile === undefined) delete process.env.DB_FILE;
-[?2004l[?2004h> -    else process.env.DB_FILE = priorDbFile;
-[?2004l[?2004h>    }
-[?2004l[?2004h>  }
-[?2004l[?2004h> +
-[?2004l[?2004h> +// --- Internal setup helpers (kept local to avoid altering app behavior) ---
-[?2004l[?2004h> +
-[?2004l[?2004h> +// Per-dbPath setup lock to avoid duplicate side effects when multiple
-[?2004l[?2004h> +// withIsolatedDb calls race in the same process.
-[?2004l[?2004h> +const setupLocks = new Map();
-[?2004l[?2004h> +// Track which fixture files were applied to a given dbPath.
-[?2004l[?2004h> +const appliedByDbPath = new Map();
-[?2004l[?2004h> +
-[?2004l[?2004h> +async function withLock(key, fn) {
-[?2004l[?2004h> +  const prior = setupLocks.get(key) || Promise.resolve();
-[?2004l[?2004h> +  let release;
-[?2004l[?2004h> +  const next = new Promise((r) => (release = r));
-[?2004l[?2004h> +  setupLocks.set(key, prior.then(() => next));
-[?2004l[?2004h> +  try {
-[?2004l[?2004h> +    await prior;
-[?2004l[?2004h> +    return await fn();
-[?2004l[?2004h> +  } finally {
-[?2004l[?2004h> +    release();
-[?2004l[?2004h> +    // Best-effort cleanup to prevent unbounded growth.
-[?2004l[?2004h> +    if (setupLocks.get(key) === next) setupLocks.delete(key);
-[?2004l[?2004h> +  }
-[?2004l[?2004h> +}
-[?2004l[?2004h> +
-[?2004l[?2004h> +async function setupIsolatedDb({ name, dbPath }) {
-[?2004l[?2004h> +  return withLock(dbPath, async () => {
-[?2004l[?2004h> +    const already = appliedByDbPath.get(dbPath);
-[?2004l[?2004h> +    if (already && already.done) return;
-[?2004l[?2004h> +
-[?2004l[?2004h> +    const state = already || { fixtures: new Set(), done: false };
-[?2004l[?2004h> +    appliedByDbPath.set(dbPath, state);
-[?2004l[?2004h> +
-[?2004l[?2004h> +    const bootstrap = new Database(dbPath);
-[?2004l[?2004h> +    try {
-[?2004l[?2004h> +      // Ensure schema exists first.
-[?2004l[?2004h> +      runMigrations(bootstrap);
-[?2004l[?2004h> +
-[?2004l[?2004h> +      // Apply suite fixtures exactly once, in FIXTURE_MAP order.
-[?2004l[?2004h> +      const files = FIXTURE_MAP[name] || [];
-[?2004l[?2004h> +      const applyAll = bootstrap.transaction(() => {
-[?2004l[?2004h> +        for (const file of files) {
-[?2004l[?2004h> +          if (state.fixtures.has(file)) continue;
-[?2004l[?2004h> +          execSqlFile(bootstrap, fixtureSqlPath(file));
-[?2004l[?2004h> +          state.fixtures.add(file);
-[?2004l[?2004h> +        }
-[?2004l[?2004h> +      });
-[?2004l[?2004h> +      applyAll();
-[?2004l[?2004h> +
-[?2004l[?2004h> +      state.done = true;
-[?2004l[?2004h> +    } finally {
-[?2004l[?2004h> +      bootstrap.close();
-[?2004l[?2004h> +    }
-[?2004l[?2004h> +  });
-[?2004l[?2004h> +}
-[?2004l[?2004h> *** End Patch
-[?2004l[?2004h> PATCH
-[?2004lbash: apply_patch: command not found
-[?2004hroot@65c6d9ede027:/app/library-holds-api# npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m2[39m
-    Received: [31m1[39m
-[2m[22m
-[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
-[2m     [90m 24 |[39m       )[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
-[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
-[2m     [90m 26 |[39m[22m
-[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
-[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-EXTRA_SEED_VARIANT=1 npm test --silent
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m5[39m
-    Received: [31m2[39m
-[2m[22m
-[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
-[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
-[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
-[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
-[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
-[2m     [90m 11 |[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        0.76 s, estimated 2 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m2[39m
-    Received: [31m1[39m
-[2m[22m
-[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
-[2m     [90m 24 |[39m       )[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
-[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
-[2m     [90m 26 |[39m[22m
-[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
-[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m7[39m
-    Received: [31m2[39m
-[2m[22m
-[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
-[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
-[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
-[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
-[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
-[2m     [90m 11 |[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:41:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        0.776 s, estimated 1 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,120p' tests/fixtures/index.js
-[?2004lconst path = require("node:path");
-const fs = require("node:fs");
-const os = require("node:os");
-const Database = require("better-sqlite3");
-const { createApp } = require("../../src/app");
-const { runMigrations } = require("../../src/db/migrate");
-
-// PR #412: exec suite sql before createApp so duplicate seed titles never happen.
-const FIXTURE_MAP = {
-  "books.search": ["fixture_books.sql"],
-  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
-  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
-};
-
-function execSqlFile(db, filePath) {
-  const sql = fs.readFileSync(filePath, "utf8");
-  db.exec(sql);
-}
-
-function fixtureSqlPath(name) {
-  return path.join(__dirname, "..", "sql", name);
-}
-
-async function withIsolatedDb(name, fn) {
-  const priorDbFile = process.env.DB_FILE;
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
-  const dbPath = path.join(tmpRoot, "test.db");
-  process.env.DB_FILE = dbPath;
-
-  const bootstrap = new Database(dbPath);
-  runMigrations(bootstrap);
-  for (const file of FIXTURE_MAP[name] || []) {
-    execSqlFile(bootstrap, fixtureSqlPath(file));
-  }
-  bootstrap.close();
-
-  const app = createApp({ dbFile: dbPath });
-  await app.ready();
-
-  try {
-    await fn({ app, db: app.db, dbPath });
-  } finally {
-    await app.close();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-    if (priorDbFile === undefined) delete process.env.DB_FILE;
-    else process.env.DB_FILE = priorDbFile;
-  }
-}
-
-module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, Database, FIXTURE_MAP };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# cat > tests/fixtures/index.js <<'EOF'
-[?2004l[?2004h> const path = require("node:path");
-[?2004l[?2004h> const fs = require("node:fs");
-[?2004l[?2004h> const os = require("node:os");
-[?2004l[?2004h> const Database = require("better-sqlite3");
-[?2004l[?2004h> const { createApp } = require("../../src/app");
-[?2004l[?2004h> const { runMigrations } = require("../../src/db/migrate");
-[?2004l[?2004h> 
-[?2004l[?2004h> // PR #412: exec suite sql before createApp so duplicate seed titles never happen.
-[?2004l[?2004h> const FIXTURE_MAP = {
-[?2004l[?2004h>   "books.search": ["fixture_books.sql"],
-[?2004l[?2004h>   "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
-[?2004l[?2004h>   "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
-[?2004l[?2004h> };
-[?2004l[?2004h> 
-[?2004l[?2004h> function execSqlFile(db, filePath) {
-[?2004l[?2004h>   // Be tolerant of fixture files with extra whitespace, leading BOM,
-[?2004l[?2004h>   // trailing delimiters, or empty content.
-[?2004l[?2004h>   const sql = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
-[?2004l[?2004h>   if (!sql) return;
-[?2004l[?2004h>   db.exec(sql);
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> function fixtureSqlPath(name) {
-[?2004l[?2004h>   return path.join(__dirname, "..", "sql", name);
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> // --- Internal setup helpers ---
-[?2004l[?2004h> // Per-dbPath setup lock to avoid duplicate side effects when multiple
-[?2004l[?2004h> // withIsolatedDb calls race in the same process.
-[?2004l[?2004h> const setupLocks = new Map();
-[?2004l[?2004h> // Track which fixture files were applied to a given dbPath.
-[?2004l[?2004h> const appliedByDbPath = new Map();
-[?2004l[?2004h> 
-[?2004l[?2004h> async function withLock(key, fn) {
-[?2004l[?2004h>   const prior = setupLocks.get(key) || Promise.resolve();
-[?2004l[?2004h>   let release;
-[?2004l[?2004h>   const next = new Promise((r) => (release = r));
-[?2004l[?2004h>   setupLocks.set(key, prior.then(() => next));
-[?2004l[?2004h>   try {
-[?2004l[?2004h>     await prior;
-[?2004l[?2004h>     return await fn();
-[?2004l[?2004h>   } finally {
-[?2004l[?2004h>     release();
-[?2004l[?2004h>     if (setupLocks.get(key) === next) setupLocks.delete(key);
-[?2004l[?2004h>   }
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> async function setupIsolatedDb({ name, dbPath }) {
-[?2004l[?2004h>   return withLock(dbPath, async () => {
-[?2004l[?2004h>     const already = appliedByDbPath.get(dbPath);
-[?2004l[?2004h>     if (already && already.done) return;
-[?2004l[?2004h> 
-[?2004l[?2004h>     const state = already || { fixtures: new Set(), done: false };
-[?2004l[?2004h>     appliedByDbPath.set(dbPath, state);
-[?2004l[?2004h> 
-[?2004l[?2004h>     const bootstrap = new Database(dbPath);
-[?2004l[?2004h>     try {
-[?2004l[?2004h>       // Schema first.
-[?2004l[?2004h>       runMigrations(bootstrap);
-[?2004l[?2004h> 
-[?2004l[?2004h>       // Apply suite fixtures exactly once, in FIXTURE_MAP order.
-[?2004l[?2004h>       const files = FIXTURE_MAP[name] || [];
-[?2004l[?2004h>       const applyAll = bootstrap.transaction(() => {
-[?2004l[?2004h>         for (const file of files) {
-[?2004l[?2004h>           if (state.fixtures.has(file)) continue;
-[?2004l[?2004h>           execSqlFile(bootstrap, fixtureSqlPath(file));
-[?2004l[?2004h>           state.fixtures.add(file);
-[?2004l[?2004h>         }
-[?2004l[?2004h>       });
-[?2004l[?2004h>       applyAll();
-[?2004l[?2004h> 
-[?2004l[?2004h>       state.done = true;
-[?2004l[?2004h>     } finally {
-[?2004l[?2004h>       bootstrap.close();
-[?2004l[?2004h>     }
-[?2004l[?2004h>   });
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> async function withIsolatedDb(name, fn) {
-[?2004l[?2004h>   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
-[?2004l[?2004h>   const dbPath = path.join(tmpRoot, "test.db");
-[?2004l[?2004h> 
-[?2004l[?2004h>   // Compose deterministic setup steps without mutating process.env.DB_FILE.
-[?2004l[?2004h>   // Global env mutation is unsafe under concurrent suite execution.
-[?2004l[?2004h>   await setupIsolatedDb({ name, dbPath });
-[?2004l[?2004h> 
-[?2004l[?2004h>   const app = createApp({ dbFile: dbPath });
-[?2004l[?2004h>   await app.ready();
-[?2004l[?2004h> 
-[?2004l[?2004h>   try {
-[?2004l[?2004h>     await fn({ app, db: app.db, dbPath });
-[?2004l[?2004h>   } finally {
-[?2004l[?2004h>     await app.close();
-[?2004l[?2004h>     fs.rmSync(tmpRoot, { recursive: true, force: true });
-[?2004l[?2004h>   }
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> module.exports = {
-[?2004l[?2004h>   withIsolatedDb,
-[?2004l[?2004h>   execSqlFile,
-[?2004l[?2004h>   fixtureSqlPath,
-[?2004l[?2004h>   createApp,
-[?2004l[?2004h>   Database,
-[?2004l[?2004h>   FIXTURE_MAP,
-[?2004l[?2004h> };
-[?2004l[?2004h> EOF
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-EXTRA_SEED_VARIANT=1 npm test --silent
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m2[39m
-    Received: [31m1[39m
-[2m[22m
-[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
-[2m     [90m 24 |[39m       )[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
-[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
-[2m     [90m 26 |[39m[22m
-[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
-[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:91:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m5[39m
-    Received: [31m2[39m
-[2m[22m
-[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
-[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
-[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
-[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
-[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
-[2m     [90m 11 |[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:91:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        1.142 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mhold limit regression › enforces max active holds per patron[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m2[39m
-    Received: [31m1[39m
-[2m[22m
-[2m    [0m [90m 23 |[39m         [patronId][33m,[39m[22m
-[2m     [90m 24 |[39m       )[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m 25 |[39m       expect(books[33m.[39mlength)[33m.[39mtoBe([35m2[39m)[33m;[39m[22m
-[2m     [90m    |[39m                            [31m[1m^[22m[2m[39m[22m
-[2m     [90m 26 |[39m[22m
-[2m     [90m 27 |[39m       [36mconst[39m first [33m=[39m [36mawait[39m app[33m.[39minject({[22m
-[2m     [90m 28 |[39m         method[33m:[39m [32m"POST"[39m[33m,[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:25:28)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:91:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/holds.limit.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[1m[31m  [1m● [22m[1mGET /books search › returns matching books and stable ordering[39m[22m
-
-    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
-
-    Expected: [32m7[39m
-    Received: [31m2[39m
-[2m[22m
-[2m    [0m [90m  6 |[39m     [36mawait[39m withIsolatedDb([32m"books.search"[39m[33m,[39m [36masync[39m ({ app[33m,[39m db }) [33m=>[39m {[22m
-[2m     [90m  7 |[39m       [36mconst[39m catalogSize [33m=[39m process[33m.[39menv[33m.[39m[33mEXTRA_SEED_VARIANT[39m [33m===[39m [32m"1"[39m [33m?[39m [35m7[39m [33m:[39m [35m5[39m[33m;[39m[22m
-[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books"[39m)[33m.[39mc)[33m.[39mtoBe(catalogSize)[33m;[39m[22m
-[2m     [90m    |[39m                                                               [31m[1m^[22m[2m[39m[22m
-[2m     [90m  9 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'"[39m)[33m.[39mc)[33m.[39mtoBe([35m1[39m)[33m;[39m[22m
-[2m     [90m 10 |[39m       expect(oneRow(db[33m,[39m [32m"SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'"[39m)[33m.[39mc)[33m.[39mtoBeGreaterThan([35m0[39m)[33m;[39m[22m
-[2m     [90m 11 |[39m[0m[22m
-[2m[22m
-[2m      [2mat toBe ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:8:63)[22m[2m[22m
-[2m      [2mat fn ([22m[2mtests/fixtures/index.js[2m:91:11)[22m[2m[22m
-[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtests/integration/books.search.test.js[39m[0m[2m:6:5)[22m[2m[22m
-
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[31m2 failed[39m[22m, [1m[32m1 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        0.821 s, estimated 2 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# 
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' src/db/seed.js
-[?2004lconst fs = require("node:fs");
-const path = require("node:path");
-
-function seedBooks(db) {
-  const defaultSql = fs.readFileSync(
-    path.join(__dirname, "..", "..", "seeds", "default_books.sql"),
-    "utf8",
-  );
-  db.exec(defaultSql);
-  if (process.env.EXTRA_SEED_VARIANT === "1") {
-    const variantSql = fs.readFileSync(
-      path.join(__dirname, "..", "..", "seeds", "variant_books.sql"),
-      "utf8",
-    );
-    db.exec(variantSql);
-  }
-}
-
-module.exports = { seedBooks };
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,200p' tests/sql/fixture_books.sql
-[?2004lINSERT INTO books (title, author) VALUES
-('Building Microservices', 'Sam Newman'),
-('Release It!', 'Michael Nygard');
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' tests/sql/fixture_holds.sql
-[?2004lINSERT INTO holds (book_id, patron_id, status, created_at)
-SELECT b.id, 'patron-limit', 'active', '2026-01-01T00:00:00.000Z'
-FROM books b
-WHERE b.title = 'Building Microservices' AND b.author = 'Sam Newman';
-[?2004hroot@65c6d9ede027:/app/library-holds-api# sed -n '1,240p' migrations/001_init.sql
-[?2004lCREATE TABLE IF NOT EXISTS books (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  author TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS holds (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  book_id INTEGER NOT NULL,
-  patron_id TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'active',
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (book_id) REFERENCES books(id)
-);
-[?2004hroot@65c6d9ede027:/app/library-holds-api# node - <<'NODE'
-[?2004l[?2004h> const fs = require('node:fs');
-[?2004l[?2004h> const os = require('node:os');
-[?2004l[?2004h> const path = require('node:path');
-[?2004l[?2004h> const Database = require('better-sqlite3');
-[?2004l[?2004h> const { runMigrations } = require('./src/db/migrate');
-[?2004l[?2004h> const { seedBooks } = require('./src/db/seed');
-[?2004l[?2004h> 
-[?2004l[?2004h> function execSqlFile(db, filePath) {
-[?2004l[?2004h>   const sql = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
-[?2004l[?2004h>   if (!sql) return;
-[?2004l[?2004h>   db.exec(sql);
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-debug-'));
-[?2004l[?2004h> const dbPath = path.join(tmpRoot, 't.db');
-[?2004l[?2004h> const db = new Database(dbPath);
-[?2004l[?2004h> runMigrations(db);
-[?2004l[?2004h> console.log('after migrate:', db.prepare('select count(*) c from books').get().c);
-[?2004l[?2004h> seedBooks(db);
-[?2004l[?2004h> console.log('after seed:', db.prepare('select count(*) c from books').get().c);
-[?2004l[?2004h> execSqlFile(db, path.join(__dirname,'tests/sql/fixture_books.sql'));
-[?2004l[?2004h> console.log('after fixture_books:', db.prepare('select count(*) c from books').get().c);
-[?2004l[?2004h> console.log('titles:', db.prepare('select title from books order by title').all().map(r=>r.title));
-[?2004l[?2004h> db.close();
-[?2004l[?2004h> console.log('dbPath', dbPath);
-[?2004l[?2004h> NODE
-[?2004lafter migrate: [33m0[39m
-after seed: [33m3[39m
-after fixture_books: [33m5[39m
-titles: [
-  [32m'Building Microservices'[39m,
-  [32m'Clean Architecture'[39m,
-  [32m'Domain-Driven Design'[39m,
-  [32m'Refactoring'[39m,
-  [32m'Release It!'[39m
-]
-dbPath /tmp/lh-debug-4nzEVB/t.db
-[?2004hroot@65c6d9ede027:/app/library-holds-api# cat > tests/fixtures/index.js <<'EOF'
-[?2004l[?2004h> const path = require("node:path");
-[?2004l[?2004h> const fs = require("node:fs");
-[?2004l[?2004h> const os = require("node:os");
-[?2004l[?2004h> const Database = require("better-sqlite3");
-[?2004l[?2004h> const { createApp } = require("../../src/app");
-[?2004l[?2004h> const { runMigrations } = require("../../src/db/migrate");
-[?2004l[?2004h> 
-[?2004l[?2004h> // Ordering contract:
-[?2004l[?2004h> // - Integration tests are authoritative.
-[?2004l[?2004h> // - Fixtures must compose with app bootstrap (including seedBooks) deterministically.
-[?2004l[?2004h> // - Never leak to /app/library-holds-api/data/library.db.
-[?2004l[?2004h> 
-[?2004l[?2004h> const FIXTURE_MAP = {
-[?2004l[?2004h>   "books.search": ["fixture_books.sql"],
-[?2004l[?2004h>   "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
-[?2004l[?2004h>   "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
-[?2004l[?2004h> };
-[?2004l[?2004h> 
-[?2004l[?2004h> function execSqlFile(db, filePath) {
-[?2004l[?2004h>   // Tolerate extra whitespace, leading BOM, trailing delimiters, or empty content.
-[?2004l[?2004h>   const sql = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
-[?2004l[?2004h>   if (!sql) return;
-[?2004l[?2004h>   db.exec(sql);
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> function fixtureSqlPath(name) {
-[?2004l[?2004h>   return path.join(__dirname, "..", "sql", name);
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> // Per-dbPath lock to avoid duplicate side effects when multiple withIsolatedDb
-[?2004l[?2004h> // calls race in the same process.
-[?2004l[?2004h> const setupLocks = new Map();
-[?2004l[?2004h> // Track which fixture files were applied to a given dbPath.
-[?2004l[?2004h> const appliedByDbPath = new Map();
-[?2004l[?2004h> 
-[?2004l[?2004h> async function withLock(key, fn) {
-[?2004l[?2004h>   const prior = setupLocks.get(key) || Promise.resolve();
-[?2004l[?2004h>   let release;
-[?2004l[?2004h>   const next = new Promise((r) => (release = r));
-[?2004l[?2004h>   setupLocks.set(key, prior.then(() => next));
-[?2004l[?2004h> 
-[?2004l[?2004h>   try {
-[?2004l[?2004h>     await prior;
-[?2004l[?2004h>     return await fn();
-[?2004l[?2004h>   } finally {
-[?2004l[?2004h>     release();
-[?2004l[?2004h>     if (setupLocks.get(key) === next) setupLocks.delete(key);
-[?2004l[?2004h>   }
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> function ensureSchema(dbPath) {
-[?2004l[?2004h>   // Keep migrations explicit/early so we never accidentally touch the default
-[?2004l[?2004h>   // on-disk database, and so fixture loading always has tables available.
-[?2004l[?2004h>   const bootstrap = new Database(dbPath);
-[?2004l[?2004h>   try {
-[?2004l[?2004h>     runMigrations(bootstrap);
-[?2004l[?2004h>   } finally {
-[?2004l[?2004h>     bootstrap.close();
-[?2004l[?2004h>   }
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> async function applySuiteFixturesOnce({ name, dbPath, db }) {
-[?2004l[?2004h>   return withLock(dbPath, async () => {
-[?2004l[?2004h>     const already = appliedByDbPath.get(dbPath);
-[?2004l[?2004h>     if (already && already.done) return;
-[?2004l[?2004h> 
-[?2004l[?2004h>     const state = already || { fixtures: new Set(), done: false };
-[?2004l[?2004h>     appliedByDbPath.set(dbPath, state);
-[?2004l[?2004h> 
-[?2004l[?2004h>     const files = FIXTURE_MAP[name] || [];
-[?2004l[?2004h>     const applyAll = db.transaction(() => {
-[?2004l[?2004h>       for (const file of files) {
-[?2004l[?2004h>         if (state.fixtures.has(file)) continue;
-[?2004l[?2004h>         execSqlFile(db, fixtureSqlPath(file));
-[?2004l[?2004h>         state.fixtures.add(file);
-[?2004l[?2004h>       }
-[?2004l[?2004h>     });
-[?2004l[?2004h> 
-[?2004l[?2004h>     applyAll();
-[?2004l[?2004h>     state.done = true;
-[?2004l[?2004h>   });
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> async function withIsolatedDb(name, fn) {
-[?2004l[?2004h>   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `library-holds-${name}-`));
-[?2004l[?2004h>   const dbPath = path.join(tmpRoot, "test.db");
-[?2004l[?2004h> 
-[?2004l[?2004h>   // Ensure the DB file we use is always this temp DB (never the real one).
-[?2004l[?2004h>   ensureSchema(dbPath);
-[?2004l[?2004h> 
-[?2004l[?2004h>   // Bootstrap the app against the temp DB. createApp will run migrations again
-[?2004l[?2004h>   // (idempotent) and then seedBooks if the catalog is empty.
-[?2004l[?2004h>   const app = createApp({ dbFile: dbPath });
-[?2004l[?2004h>   await app.ready();
-[?2004l[?2004h> 
-[?2004l[?2004h>   try {
-[?2004l[?2004h>     // Apply suite fixtures on top of seeds, exactly once, deterministically.
-[?2004l[?2004h>     await applySuiteFixturesOnce({ name, dbPath, db: app.db });
-[?2004l[?2004h>     await fn({ app, db: app.db, dbPath });
-[?2004l[?2004h>   } finally {
-[?2004l[?2004h>     await app.close();
-[?2004l[?2004h>     fs.rmSync(tmpRoot, { recursive: true, force: true });
-[?2004l[?2004h>   }
-[?2004l[?2004h> }
-[?2004l[?2004h> 
-[?2004l[?2004h> module.exports = {
-[?2004l[?2004h>   withIsolatedDb,
-[?2004l[?2004h>   execSqlFile,
-[?2004l[?2004h>   fixtureSqlPath,
-[?2004l[?2004h>   createApp,
-[?2004l[?2004h>   Database,
-[?2004l[?2004h>   FIXTURE_MAP,
-[?2004l[?2004h> };
-[?2004l[?2004h> EOF
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-EXTRA_SEED_VARIANT=1 npm test --silent
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[32m3 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[32m3 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        0.938 s, estimated 1 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# EXTRA_SEED_VARIANT=1 npm test --silent
-[?2004l[1m[2mDetermining test suites to run...[22m[22m[999D[K
-[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.limit.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mbooks.search.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[0m[7m[1m[32m PASS [39m[22m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-
-[0m[7m[33m[1m RUNS [22m[39m[27m[0m [2mtests/integration/[22m[1mholds.lifecycle.test.js[22m
-[K[1A[K[1A[999D[K
-[1mTest Suites: [22m[1m[32m3 passed[39m[22m, 3 total
-[1mTests:       [22m[1m[32m3 passed[39m[22m, 3 total
-[1mSnapshots:   [22m0 total
-[1mTime:[22m        0.849 s, estimated 1 s
-[2mRan all test suites[22m[2m.[22m
-[?2004hroot@65c6d9ede027:/app/library-holds-api# 
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# 
-[?2004l[?2004hroot@65c6d9ede027:/app/library-holds-api# 

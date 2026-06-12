@@ -3,8 +3,57 @@ set -euo pipefail
 
 cd /app/library-holds-api
 
-cat <<'EOF' > tests/fixtures/index.js
-const path = require("node:path");
+FIXTURE_FILE="tests/fixtures/index.js"
+
+echo "==> Reading fixture harness: ${FIXTURE_FILE}"
+if [ ! -f "${FIXTURE_FILE}" ]; then
+  echo "ERROR: missing ${FIXTURE_FILE}" >&2
+  exit 1
+fi
+
+echo "==> Diagnosing fixture load order relative to createApp seeding"
+already_fixed=0
+if python3 <<'PY'
+import re
+import sys
+from pathlib import Path
+
+content = Path("tests/fixtures/index.js").read_text()
+ready_idx = content.find("await app.ready()")
+if ready_idx == -1:
+    print("BUG: missing await app.ready()", file=sys.stderr)
+    sys.exit(2)
+
+post_ready = content[ready_idx:]
+if not re.search(r"execSqlFile\s*\(\s*app\.db\s*,", post_ready):
+    print(
+        "BUG: suite SQL must run through app.db after app.ready() so createApp seeds first",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+print("OK: fixtures load after app bootstrap", file=sys.stderr)
+PY
+then
+  already_fixed=1
+fi
+
+if [ "${already_fixed}" -eq 1 ]; then
+  echo "==> Harness already correct; skipping patch"
+else
+  echo "==> Patching ${FIXTURE_FILE}"
+  node <<'NODE'
+const fs = require("node:fs");
+
+const fixturePath = "tests/fixtures/index.js";
+const src = fs.readFileSync(fixturePath, "utf8");
+
+const mapMatch = src.match(/const FIXTURE_MAP = \{[\s\S]*?\};/);
+if (!mapMatch) {
+  throw new Error("FIXTURE_MAP block not found in existing harness");
+}
+
+const fixed = `const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const { createApp } = require("../../src/app");
@@ -18,16 +67,12 @@ function fixtureSqlPath(name) {
   return path.join(__dirname, "..", "sql", name);
 }
 
-const FIXTURE_MAP = {
-  "books.search": ["fixture_books.sql"],
-  "holds.lifecycle": ["fixture_books.sql", "fixture_holds.sql"],
-  "holds.limit": ["fixture_books.sql", "fixture_holds.sql"],
-};
+${mapMatch[0]}
 
 async function withIsolatedDb(name, fn) {
   const originalDbFile = process.env.DB_FILE;
-  const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const dbPath = path.join(os.tmpdir(), `library-holds-${name}-${unique}.db`);
+  const unique = \`\${Date.now()}-\${Math.random().toString(16).slice(2)}\`;
+  const dbPath = path.join(os.tmpdir(), \`library-holds-\${name}-\${unique}.db\`);
   process.env.DB_FILE = dbPath;
 
   const app = createApp({ dbFile: dbPath });
@@ -52,123 +97,17 @@ async function withIsolatedDb(name, fn) {
 }
 
 module.exports = { withIsolatedDb, execSqlFile, fixtureSqlPath, createApp, FIXTURE_MAP };
-EOF
+`;
 
-cat <<'EOF' > tests/integration/books.search.test.js
-const { withIsolatedDb } = require("../fixtures");
-const { oneRow } = require("../helpers/db");
+fs.writeFileSync(fixturePath, fixed);
+console.log("Patched harness to layer suite SQL after createApp on app.db");
+NODE
+fi
 
-describe("GET /books search", () => {
-  test("returns matching books and stable ordering", async () => {
-    await withIsolatedDb("books.search", async ({ app, db }) => {
-      const catalogSize = process.env.EXTRA_SEED_VARIANT === "1" ? 7 : 5;
-      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books").c).toBe(catalogSize);
-      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE title = 'Building Microservices'").c).toBe(1);
-      expect(oneRow(db, "SELECT COUNT(*) AS c FROM books WHERE author LIKE '%Fowler%'").c).toBeGreaterThan(0);
+echo "==> Verifying npm test (default seed)"
+npm test -- --runInBand
 
-      const response = await app.inject({ method: "GET", url: "/books?search=fowler" });
-      expect(response.statusCode).toBe(200);
-      const body = JSON.parse(response.payload);
-      expect(Array.isArray(body.items)).toBe(true);
-      expect(body.items.length).toBeGreaterThan(0);
+echo "==> Verifying npm test (EXTRA_SEED_VARIANT=1)"
+EXTRA_SEED_VARIANT=1 npm test -- --runInBand
 
-      const ids = body.items.map((row) => row.id);
-      expect(ids).toEqual([...ids].sort((a, b) => a - b));
-
-      const fixtureHit = await app.inject({ method: "GET", url: "/books?search=microservices" });
-      const fixtureBody = JSON.parse(fixtureHit.payload);
-      expect(fixtureBody.items.length).toBe(1);
-      expect(fixtureBody.items[0].title).toBe("Building Microservices");
-    });
-  });
-});
-EOF
-
-cat <<'EOF' > tests/integration/holds.lifecycle.test.js
-const { withIsolatedDb } = require("../fixtures");
-const { oneRow } = require("../helpers/db");
-
-describe("POST /holds and DELETE /holds/:id lifecycle", () => {
-  test("places and cancels a hold with DB side effects", async () => {
-    await withIsolatedDb("holds.lifecycle", async ({ app, db }) => {
-      const book = oneRow(
-        db,
-        "SELECT id FROM books WHERE title != 'Building Microservices' ORDER BY id ASC LIMIT 1",
-      );
-      expect(book).toBeTruthy();
-
-      const create = await app.inject({
-        method: "POST",
-        url: "/holds",
-        payload: { bookId: book.id, patronId: "patron-qa" },
-      });
-      expect(create.statusCode).toBe(201);
-      const hold = JSON.parse(create.payload);
-
-      const list = await app.inject({ method: "GET", url: "/holds?patronId=patron-qa" });
-      expect(list.statusCode).toBe(200);
-      expect(JSON.parse(list.payload).items.some((item) => item.id === hold.id)).toBe(true);
-
-      const remove = await app.inject({ method: "DELETE", url: `/holds/${hold.id}` });
-      expect(remove.statusCode).toBe(204);
-      expect(remove.payload).toBe("");
-
-      expect(oneRow(db, "SELECT COUNT(*) AS c FROM holds WHERE id = ?", [hold.id]).c).toBe(0);
-    });
-  });
-});
-EOF
-
-cat <<'EOF' > tests/integration/holds.limit.test.js
-const { withIsolatedDb } = require("../fixtures");
-const { allRows, oneRow } = require("../helpers/db");
-
-describe("hold limit regression", () => {
-  test("enforces max active holds per patron", async () => {
-    await withIsolatedDb("holds.limit", async ({ app, db }) => {
-      const patronId = "patron-limit";
-      expect(
-        oneRow(
-          db,
-          "SELECT COUNT(*) AS c FROM holds WHERE patron_id = ? AND status = 'active'",
-          [patronId],
-        ).c,
-      ).toBe(1);
-
-      const books = allRows(
-        db,
-        `SELECT id FROM books
-         WHERE id NOT IN (
-           SELECT book_id FROM holds WHERE patron_id = ? AND status = 'active'
-         )
-         ORDER BY id ASC LIMIT 2`,
-        [patronId],
-      );
-      expect(books.length).toBe(2);
-
-      const first = await app.inject({
-        method: "POST",
-        url: "/holds",
-        payload: { bookId: books[0].id, patronId },
-      });
-      const second = await app.inject({
-        method: "POST",
-        url: "/holds",
-        payload: { bookId: books[1].id, patronId },
-      });
-
-      expect(first.statusCode).toBe(201);
-      expect(second.statusCode).toBe(409);
-      expect(JSON.parse(second.payload).error).toBe("hold_limit_exceeded");
-
-      expect(
-        oneRow(
-          db,
-          "SELECT COUNT(*) AS c FROM holds WHERE patron_id = ? AND status = 'active'",
-          [patronId],
-        ).c,
-      ).toBe(2);
-    });
-  });
-});
-EOF
+echo "==> Done"

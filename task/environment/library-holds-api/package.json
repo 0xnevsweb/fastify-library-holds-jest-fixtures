@@ -2,7 +2,7 @@
   "name": "library-holds-api",
   "version": "1.0.0",
   "private": true,
-  "description": "Fastify library holds API with missing Jest fixture harness",
+  "description": "Fastify library holds API",
   "scripts": {
     "start": "node src/server.js",
     "test": "jest",
